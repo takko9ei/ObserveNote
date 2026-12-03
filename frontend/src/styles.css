@@ -75,3 +75,31 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 @media (min-width: 38rem) {
   .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.species-picker { max-width: 40rem; margin-bottom: 1rem; position: relative; }
+.species-picker > .names { margin: .35rem 0 0; }
+.species-suggestions {
+  position: absolute;
+  z-index: 1;
+  inset: 100% 0 auto;
+  max-height: 17rem;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  box-shadow: 0 .25rem .6rem #202b2320;
+}
+.species-suggestions ul { list-style: none; margin: 0; padding: .3rem; }
+.species-suggestions > p, .species-suggestions > div { margin: .65rem; }
+.species-suggestions li button {
+  width: 100%;
+  text-align: start;
+  color: inherit;
+  background: transparent;
+  border-color: transparent;
+}
+.species-suggestions li button:hover, .species-suggestions li button:focus-visible {
+  background: #eef2e9;
+}
+.custom-species { margin-top: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: .4rem; }
+.custom-species h2 { margin: 0; font-size: 1.15rem; }

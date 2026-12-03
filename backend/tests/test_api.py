@@ -1,3 +1,5 @@
+from collections import Counter
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -92,29 +94,101 @@ def test_observation_validation(client, observation_data, invalid):
     assert client.post("/api/observations", json={**observation_data, **invalid}).status_code == 422
 
 
-@pytest.mark.parametrize("query", ["麻雀", " TREE SPAR ", "passer mon"])
+@pytest.mark.parametrize("query", ["麻雀", " TREE SPAR ", "passer mon", "スズメ"])
 def test_species_search_and_detail(client, query):
     response = client.get("/api/species", params={"q": query})
     assert response.status_code == 200
-    species, = response.json()
-    assert species["name_zh"] == "麻雀"
-    assert client.get(f"/api/species/{species['id']}").json() == species
+    rows = response.json()
+    assert [row["name_zh"] for row in rows] == sorted(row["name_zh"] for row in rows)
+    species = next(row for row in rows if row["name_zh"] == "麻雀")
+    assert species.pop("observation_count") == 0
+    detail = client.get(f"/api/species/{species['id']}").json()
+    assert detail == {
+        **species, "observations": [], "first_observed_at": None, "last_observed_at": None
+    }
     assert client.get("/api/species/999").status_code == 404
 
 
 def test_seed_is_idempotent(client, engine):
+    assert Counter(row["group"] for row in client.get("/api/species").json()) == {
+        "bird": 200, "insect": 11, "mammal": 10, "herptile": 10, "plant": 10, "fungus": 10,
+    }
     with Session(engine) as db:
-        assert db.scalar(select(func.count()).select_from(Species)) == 20
+        assert db.scalar(select(func.count()).select_from(Species)) == 251
         assert import_species(db) == 0
-        assert db.scalar(select(func.count()).select_from(Species)) == 20
+        assert db.scalar(select(func.count()).select_from(Species)) == 251
 
 
 def test_serves_built_frontend_without_masking_api_errors(engine, tmp_path):
     (tmp_path / "index.html").write_text("<main>ObserveNote</main>", encoding="utf-8")
     with TestClient(create_app(engine, tmp_path)) as client:
-        for path in ("/", "/observations/1/edit"):
+        for path in ("/", "/observations/1/edit", "/species/1"):
             response = client.get(path, headers={"Accept": "text/html"})
             assert response.status_code == 200
             assert "ObserveNote" in response.text
         for path in ("/api/missing", "/assets/missing.js"):
             assert client.get(path, headers={"Accept": "text/html"}).status_code == 404
+
+
+def test_species_search_limit_and_group(client):
+    rows = client.get("/api/species", params={"group": "plant", "limit": 2}).json()
+    assert len(rows) == 2
+    assert all(row["group"] == "plant" for row in rows)
+    assert client.get("/api/species", params={"q": "スズメ", "group": "plant"}).json() == []
+    assert client.get("/api/species", params={"limit": 0}).status_code == 422
+
+
+def test_create_custom_species_and_reject_duplicate(client):
+    data = {
+        "group": "bird", "name_zh": "测试鸟", "name_en": "Test Bird",
+        "scientific_name": "Avis exemplaris", "name_ja": "テストドリ", "notes": "测试备注",
+    }
+    response = client.post("/api/species", json=data)
+    assert response.status_code == 201
+    species = response.json()
+    assert species == {**data, "id": species["id"], "is_custom": True}
+    assert client.get("/api/species", params={"q": "ストド"}).json() == [
+        {**species, "observation_count": 0}
+    ]
+    assert client.post("/api/species", json={**data, "name_zh": " 测试鸟 "}).status_code == 409
+    assert client.post("/api/species", json={**data, "name_en": " "}).status_code == 422
+
+    minimal = {key: value for key, value in data.items() if key not in {"name_ja", "notes"}}
+    response = client.post("/api/species", json={**minimal, "name_zh": "另一个中文名"})
+    assert response.status_code == 201
+    assert response.json()["name_ja"] is None
+    assert response.json()["notes"] is None
+
+
+def test_species_detail_observations_and_date_range(client, observation_data):
+    newer = client.post("/api/observations", json={
+        **observation_data, "observed_at": "2026-12-04T09:00:00+09:00",
+        "count": 9, "location_name": "代代木公园",
+    }).json()
+    older = client.post("/api/observations", json=observation_data).json()
+    other = client.get("/api/species", params={"q": "苍鹭"}).json()[0]
+    assert client.post("/api/observations", json={
+        **observation_data, "species_id": other["id"], "observed_at": "2026-12-01T01:00:00Z",
+    }).status_code == 201
+
+    response = client.get(f"/api/species/{observation_data['species_id']}")
+    assert response.status_code == 200
+    detail = response.json()
+    assert detail["observations"] == [
+        {key: item[key] for key in ("id", "observed_at", "location_name", "count")}
+        for item in (newer, older)
+    ]
+    assert detail["first_observed_at"] == "2026-12-02T23:30:00Z"
+    assert detail["last_observed_at"] == "2026-12-04T00:00:00Z"
+    assert client.get("/api/species", params={"q": "Passer montanus"}).json()[0]["observation_count"] == 2
+
+
+def test_startup_preserves_populated_species_table(engine, tmp_path):
+    Species.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(Species(group="bird", name_zh="已有记录", name_en="Existing Bird",
+                       scientific_name="Avis existens", is_custom=True))
+        db.commit()
+    with TestClient(create_app(engine, tmp_path)) as client:
+        rows = client.get("/api/species").json()
+        assert [row["name_zh"] for row in rows] == ["已有记录"]

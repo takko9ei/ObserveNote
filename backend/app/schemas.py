@@ -50,3 +50,36 @@ class ObservationPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class SpeciesCreate(BaseModel):
+    group: Location
+    name_zh: Location
+    name_en: Location
+    scientific_name: Location
+    name_ja: str | None = None
+    notes: str | None = None
+
+
+class SpeciesListItem(SpeciesRead):
+    observation_count: int
+
+
+class SpeciesObservation(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    observed_at: datetime
+    location_name: str
+    count: int
+
+    @field_validator("observed_at")
+    @classmethod
+    def normalize_timestamp(cls, value: datetime) -> datetime:
+        return ObservationFields.normalize_timestamp(value)
+
+
+class SpeciesDetail(SpeciesRead):
+    observations: list[SpeciesObservation]
+    first_observed_at: datetime | None
+    last_observed_at: datetime | None

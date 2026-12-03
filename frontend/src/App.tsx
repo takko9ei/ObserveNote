@@ -1,6 +1,7 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, type Observation, type SpeciesSummary } from './api'
+import { api, speciesGroups, type Observation, type SpeciesSummary } from './api'
+import SpeciesPicker from './SpeciesPicker'
 
 function useRequest<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>()
@@ -24,11 +25,6 @@ function Status({ error }: { error: string }) {
 
 function Names({ species }: { species: SpeciesSummary }) {
   return <><strong>{species.name_zh}</strong><span className="names">{species.name_en} · <i>{species.scientific_name}</i></span></>
-}
-
-function matches(species: SpeciesSummary, query: string) {
-  return [species.name_zh, species.name_en, species.scientific_name]
-    .some((name) => name.toLowerCase().includes(query.trim().toLowerCase()))
 }
 
 const formatDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
@@ -74,21 +70,73 @@ function ObservationResults({ q, page }: { q: string; page: number }) {
   )
 }
 
+function groupName(group: string) {
+  return speciesGroups[group as keyof typeof speciesGroups] ?? group
+}
+
 function SpeciesList() {
-  const { data, error } = useRequest(api.species)
   const [query, setQuery] = useState('')
-  const filtered = data?.filter((species) => matches(species, query))
+  const [group, setGroup] = useState('')
+  const load = useCallback(() => api.species(query, group), [query, group])
+  const { data, error } = useRequest(load)
   return <>
     <h1>物种</h1>
-    <label className="search">物种名称
-      <input type="search" value={query} placeholder="搜索中文名、英文名或学名"
-        onChange={(event) => setQuery(event.target.value)} />
-    </label>
-    {!filtered ? <Status error={error} /> : filtered.length
-      ? <ul className="records">{filtered.map((species) =>
-        <li key={species.id}><div><Names species={species} /></div></li>
+    <div className="fields">
+      <label>物种名称
+        <input type="search" value={query} placeholder="搜索中文名、英文名、学名或日文名"
+          onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <label>类群
+        <select value={group} onChange={(event) => setGroup(event.target.value)}>
+          <option value="">全部类群</option>
+          {Object.entries(speciesGroups).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+    </div>
+    {!data ? <Status error={error} /> : data.length
+      ? <ul className="records">{data.map((species) =>
+        <li key={species.id}><Link to={`/species/${species.id}`}>
+          <Names species={species} />
+          <span className="metadata"><span>{groupName(species.group)}</span>
+            {species.name_ja && <span lang="ja">{species.name_ja}</span>}
+            <span>观察 {species.observation_count} 次</span>
+          </span>
+        </Link></li>
       )}</ul>
       : <p>没有符合条件的物种。</p>}
+  </>
+}
+
+function SpeciesDetail() {
+  const { id = '' } = useParams()
+  const load = useCallback(() => api.speciesDetail(id), [id])
+  const { data, error } = useRequest(load)
+  if (!data) return <Status error={error} />
+
+  const date = (value: string | null) =>
+    value ? <time dateTime={value}>{formatDate.format(new Date(value))}</time> : '—'
+
+  return <>
+    <Link to="/species">返回物种列表</Link>
+    <h1>{data.name_zh}</h1>
+    <dl className="details">
+      <dt>编号</dt><dd>{data.id}</dd>
+      <dt>类群</dt><dd>{groupName(data.group)}</dd>
+      <dt>英文名</dt><dd>{data.name_en}</dd>
+      <dt>学名</dt><dd><i>{data.scientific_name}</i></dd>
+      <dt>日文名</dt><dd lang="ja">{data.name_ja ?? '—'}</dd>
+      <dt>来源</dt><dd>{data.is_custom ? '自定义' : '内置'}</dd>
+      <dt>备注</dt><dd className="notes">{data.notes ?? '—'}</dd>
+      <dt>首见日期</dt><dd>{date(data.first_observed_at)}</dd>
+      <dt>最近日期</dt><dd>{date(data.last_observed_at)}</dd>
+    </dl>
+    <h2>观察记录（{data.observations.length}）</h2>
+    {data.observations.length ? <ul className="records">
+      {data.observations.map((item) => <li key={item.id}><Link to={`/observations/${item.id}`}>
+        <strong>{item.location_name}</strong>
+        <span className="metadata">{date(item.observed_at)}<span>{item.count} 个</span></span>
+      </Link></li>)}
+    </ul> : <p>该物种还没有观察记录。</p>}
   </>
 }
 
@@ -118,7 +166,7 @@ function ObservationDetail({ id }: { id: string }) {
     <h1>观察详情</h1>
     <dl className="details">
       <dt>编号</dt><dd>{data.id}</dd>
-      <dt>物种</dt><dd><Names species={data.species} /></dd>
+      <dt>物种</dt><dd><Link to={`/species/${data.species.id}`}><Names species={data.species} /></Link></dd>
       <dt>日期时间</dt><dd><time dateTime={data.observed_at}>{formatDate.format(new Date(data.observed_at))}</time></dd>
       <dt>地点</dt><dd>{data.location_name}</dd>
       <dt>纬度</dt><dd>{data.latitude ?? '—'}</dd>
@@ -140,9 +188,7 @@ function localDateTime(value: Date) {
 }
 
 function ObservationForm({ observation }: { observation?: Observation }) {
-  const { data: species, error } = useRequest(api.species)
-  const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState(observation?.species_id.toString() ?? '')
+  const [selected, setSelected] = useState<SpeciesSummary | undefined>(observation?.species)
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [initialTime] = useState(() => localDateTime(observation ? new Date(observation.observed_at) : new Date()).slice(0, observation ? 23 : 16))
@@ -150,13 +196,14 @@ function ObservationForm({ observation }: { observation?: Observation }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!selected || busy) return
     const fields = new FormData(event.currentTarget)
     const coordinate = (name: string) => fields.get(name) === '' ? null : Number(fields.get(name))
     setBusy(true)
     setFailure('')
     try {
       const saved = await api.save({
-        species_id: Number(selected),
+        species_id: selected.id,
         observed_at: new Date(String(fields.get('observed_at'))).toISOString(),
         location_name: String(fields.get('location_name')),
         latitude: coordinate('latitude'),
@@ -173,21 +220,11 @@ function ObservationForm({ observation }: { observation?: Observation }) {
   }
 
   const cancel = observation ? `/observations/${observation.id}` : '/'
-  const filtered = species?.filter((item) => String(item.id) === selected || matches(item, query)) ?? []
   return <>
     <Link to={cancel}>返回</Link>
     <h1>{observation ? '编辑观察' : '新建观察'}</h1>
-    {!species ? <Status error={error} /> : <form onSubmit={submit}>
-      <label>搜索物种<input type="search" value={query} placeholder="输入中文名、英文名或学名"
-        onChange={(event) => setQuery(event.target.value)} /></label>
-      <label>物种
-        <select required value={selected} onChange={(event) => setSelected(event.target.value)}>
-          <option value="" disabled>{filtered.length ? '请选择物种' : '没有匹配的物种'}</option>
-          {filtered.map((item) => <option key={item.id} value={item.id}>
-            {item.name_zh} · {item.name_en} · {item.scientific_name}
-          </option>)}
-        </select>
-      </label>
+    <SpeciesPicker selected={selected} onSelect={setSelected} />
+    <form onSubmit={submit}>
       <div className="fields">
         <label>日期时间<input name="observed_at" type="datetime-local" step="0.001" defaultValue={initialTime} required /></label>
         <label>地点名<input name="location_name" defaultValue={observation?.location_name} required /></label>
@@ -197,8 +234,8 @@ function ObservationForm({ observation }: { observation?: Observation }) {
       <label>数量<input name="count" type="number" min="1" step="1" defaultValue={observation?.count ?? 1} required /></label>
       <label>备注<textarea name="notes" rows={4} defaultValue={observation?.notes ?? ''} /></label>
       {failure && <p role="alert">{failure}</p>}
-      <div className="actions"><button disabled={busy}>保存观察</button><Link to={cancel}>取消</Link></div>
-    </form>}
+      <div className="actions"><button disabled={busy || !selected}>保存观察</button><Link to={cancel}>取消</Link></div>
+    </form>
   </>
 }
 
@@ -224,6 +261,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<ObservationList />} />
         <Route path="/species" element={<SpeciesList />} />
+        <Route path="/species/:id" element={<SpeciesDetail />} />
         <Route path="/observations/new" element={<ObservationForm />} />
         <Route path="/observations/:id" element={<ObservationRoute />} />
         <Route path="/observations/:id/edit" element={<ObservationRoute edit />} />

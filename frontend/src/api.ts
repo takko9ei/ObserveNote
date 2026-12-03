@@ -5,11 +5,36 @@ export interface SpeciesSummary {
   scientific_name: string
 }
 
-export interface Species extends SpeciesSummary {
+export interface SpeciesInput {
+  name_zh: string
+  name_en: string
+  scientific_name: string
   group: string
   name_ja: string | null
   notes: string | null
+}
+
+export interface Species extends SpeciesSummary, SpeciesInput {
   is_custom: boolean
+}
+
+export interface SpeciesListItem extends Species {
+  observation_count: number
+}
+
+export interface SpeciesDetail extends Species {
+  observations: Pick<Observation, 'id' | 'observed_at' | 'location_name' | 'count'>[]
+  first_observed_at: string | null
+  last_observed_at: string | null
+}
+
+export const speciesGroups = {
+  bird: '鸟类',
+  insect: '昆虫',
+  mammal: '哺乳动物',
+  herptile: '两栖及爬行动物',
+  plant: '植物',
+  fungus: '菌类',
 }
 
 export interface ObservationInput {
@@ -55,5 +80,15 @@ export const api = {
       body: JSON.stringify(data),
     }),
   delete: (id: string) => request<void>('/observations/' + id, { method: 'DELETE' }),
-  species: () => request<Species[]>('/species'),
+  species: (q = '', group = '', limit?: number) => {
+    const params = new URLSearchParams({ q, group })
+    if (limit !== undefined) params.set('limit', String(limit))
+    return request<SpeciesListItem[]>('/species?' + params)
+  },
+  speciesDetail: (id: string) => request<SpeciesDetail>('/species/' + id),
+  createSpecies: (data: SpeciesInput) => request<Species>('/species', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  }),
 }
