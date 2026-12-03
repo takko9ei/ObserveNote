@@ -78,6 +78,19 @@ export interface LifeListItem extends SpeciesSummary {
   last_observed_at: string
 }
 
+export interface DashboardStats {
+  total_observations: number
+  year_observations: number
+  month_observations: number
+  species_count: number
+  location_count: number
+  monthly: { month: string; observation_count: number }[]
+  groups: { group: string; observation_count: number; species_count: number }[]
+  top_species: (Observation['species'] & { observation_count: number })[]
+  top_locations: { location_name: string; observation_count: number }[]
+  recent: TripDetail['observations']
+}
+
 interface Page<T> {
   items: T[]
   total: number
@@ -100,6 +113,7 @@ function listTrips(page: number, pageSize = 20) {
 }
 
 export const api = {
+  stats: () => request<DashboardStats>('/stats'),
   trips: listTrips,
   async allTrips() {
     const items: TripListItem[] = []

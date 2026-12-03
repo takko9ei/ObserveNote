@@ -126,3 +126,36 @@ class LifeListItem(SpeciesSummary):
     @classmethod
     def normalize_timestamp(cls, value: datetime) -> datetime:
         return ObservationFields.normalize_timestamp(value)
+
+
+class MonthlyStats(BaseModel):
+    month: str
+    observation_count: int
+
+
+class GroupStats(BaseModel):
+    group: str
+    observation_count: int
+    species_count: int
+
+
+class RankedSpecies(SpeciesSummary):
+    observation_count: int
+
+
+class RankedLocation(BaseModel):
+    location_name: str
+    observation_count: int
+
+
+class DashboardStats(BaseModel):
+    total_observations: int
+    year_observations: int
+    month_observations: int
+    species_count: int
+    location_count: int
+    monthly: list[MonthlyStats]
+    groups: list[GroupStats]
+    top_species: list[RankedSpecies]
+    top_locations: list[RankedLocation]
+    recent: list[TripObservation]

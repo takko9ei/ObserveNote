@@ -293,3 +293,86 @@ def test_lifelist_only_observed_species_counts_and_dates(client, observation_dat
     assert rows[0]["first_observed_at"] == "2026-11-30T23:00:00Z"
     assert rows[0]["last_observed_at"] == "2026-12-04T23:00:00Z"
     assert rows[1]["first_observed_at"] == rows[1]["last_observed_at"] == "2026-12-02T23:30:00Z"
+
+
+@pytest.fixture
+def stats_clock(monkeypatch):
+    from datetime import datetime
+
+    from app.routers import stats
+
+    monkeypatch.setattr(stats, "tokyo_now", lambda: datetime(2026, 1, 15, tzinfo=stats.TOKYO))
+
+
+def test_stats_empty(client, stats_clock):
+    response = client.get("/api/stats")
+    assert response.status_code == 200
+    expected_months = [f"2025-{month:02d}" for month in range(2, 13)] + ["2026-01"]
+    assert response.json() == {
+        "total_observations": 0,
+        "year_observations": 0,
+        "month_observations": 0,
+        "species_count": 0,
+        "location_count": 0,
+        "monthly": [{"month": month, "observation_count": 0} for month in expected_months],
+        "groups": [],
+        "top_species": [],
+        "top_locations": [],
+        "recent": [],
+    }
+
+
+def test_stats_counts_and_rankings(client, observation_data, stats_clock):
+    bird_id = observation_data["species_id"]
+    insects = client.get("/api/species", params={"group": "insect"}).json()
+    ids = [bird_id, *(insect["id"] for insect in insects)]
+    records = []
+    for index, species_id in enumerate([*ids, bird_id, bird_id]):
+        response = client.post("/api/observations", json={
+            **observation_data,
+            "species_id": species_id,
+            "observed_at": "2026-01-11T08:30:00+09:00",
+            "location_name": "上野公园" if species_id == bird_id else f"地点 {index:02d}",
+            "count": index + 10,
+        })
+        assert response.status_code == 201
+        records.append(response.json())
+
+    result = client.get("/api/stats").json()
+    for field in ("total_observations", "year_observations", "month_observations"):
+        assert result[field] == 14
+    assert result["species_count"] == result["location_count"] == 12
+    assert result["groups"] == [
+        {"group": "insect", "observation_count": 11, "species_count": 11},
+        {"group": "bird", "observation_count": 3, "species_count": 1},
+    ]
+    assert [(row["id"], row["observation_count"]) for row in result["top_species"]] == [
+        (bird_id, 3), *((species_id, 1) for species_id in sorted(ids[1:])[:9]),
+    ]
+    assert result["top_locations"] == [
+        {"location_name": "上野公园", "observation_count": 3},
+        *({"location_name": f"地点 {index:02d}", "observation_count": 1} for index in range(1, 10)),
+    ]
+    keys = ("id", "species", "observed_at", "location_name", "count")
+    assert result["recent"] == [{key: row[key] for key in keys} for row in records[-1:-11:-1]]
+
+
+def test_stats_tokyo_calendar_boundaries(client, observation_data, stats_clock):
+    for timestamp in [
+        "2025-01-31T14:59:59.999999Z",  # Before the 12-month window
+        "2025-01-31T15:00:00Z",       # February 1 in Tokyo
+        "2025-02-28T14:59:59.999999Z",
+        "2025-02-28T15:00:00Z",       # March 1 in Tokyo
+        "2025-12-31T14:59:59.999999Z",
+        "2025-12-31T15:00:00Z",       # January 1 in Tokyo
+        "2026-01-31T14:59:59.999999Z",
+        "2026-01-31T15:00:00Z",       # February 1 in Tokyo
+        "2026-12-31T15:00:00Z",       # Next Tokyo calendar year
+    ]:
+        assert client.post("/api/observations", json={**observation_data, "observed_at": timestamp}).status_code == 201
+
+    result = client.get("/api/stats").json()
+    assert result["total_observations"] == 9
+    assert result["year_observations"] == 3
+    assert result["month_observations"] == 2
+    assert [entry["observation_count"] for entry in result["monthly"]] == [2, 1, *([0] * 8), 1, 2]

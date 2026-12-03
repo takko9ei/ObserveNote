@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useState } from 'react'
-import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, speciesGroups, type Observation, type SpeciesSummary } from './api'
+import Dashboard from './Dashboard'
 import SpeciesPicker from './SpeciesPicker'
 import CoordinatePicker from './CoordinatePicker'
 import { ObservationMap, useMapObservations } from './ObservationMap'
@@ -145,7 +146,7 @@ function ObservationDetail({ id }: { id: string }) {
     setDeleteError('')
     try {
       await api.delete(id)
-      navigate('/', { replace: true })
+      navigate('/observations', { replace: true })
     } catch (reason) {
       setDeleteError((reason as Error).message)
       setBusy(false)
@@ -154,7 +155,7 @@ function ObservationDetail({ id }: { id: string }) {
 
   if (!data) return <Status error={error} />
   return <>
-    <Link to="/">返回观察列表</Link>
+    <Link to="/observations">返回观察列表</Link>
     <h1>观察详情</h1>
     <dl className="details">
       <dt>编号</dt><dd>{data.id}</dd>
@@ -213,7 +214,7 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
     }
   }
 
-  const cancel = observation ? `/observations/${observation.id}` : initialTripId ? `/trips/${initialTripId}` : '/'
+  const cancel = observation ? `/observations/${observation.id}` : initialTripId ? `/trips/${initialTripId}` : '/observations'
   return <>
     <Link to={cancel}>返回</Link>
     <h1>{observation ? '编辑观察' : '新建观察'}</h1>
@@ -268,17 +269,21 @@ function MapPage() {
 }
 
 export default function App() {
-  const location = useLocation()
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  const legacyFilters = ['q', 'location', 'page'].some((key) => params.has(key))
   return <>
     <header><div className="topbar">
       <Link className="brand" to="/">ObserveNote</Link>
-      <nav aria-label="主导航"><NavLink to="/" className={({ isActive }) => isActive || location.pathname.startsWith('/observations/') ? 'active' : undefined}>观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
+      <nav aria-label="主导航"><NavLink to="/" end>统计</NavLink><NavLink to="/observations">观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
         <NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
       </nav>
     </div></header>
     <main>
       <Routes>
-        <Route path="/" element={<ObservationList />} />
+        <Route path="/" element={legacyFilters
+          ? <Navigate replace to={'/observations' + search} /> : <Dashboard />} />
+        <Route path="/observations" element={<ObservationList />} />
         <Route path="/map" element={<MapPage />} />
         <Route path="/species" element={<SpeciesList />} />
         <Route path="/species/:id" element={<SpeciesDetail />} />
@@ -290,7 +295,7 @@ export default function App() {
         <Route path="/observations/new" element={<NewObservation />} />
         <Route path="/observations/:id" element={<ObservationRoute />} />
         <Route path="/observations/:id/edit" element={<ObservationRoute edit />} />
-        <Route path="*" element={<><h1>页面不存在</h1><Link to="/">返回观察列表</Link></>} />
+        <Route path="*" element={<><h1>页面不存在</h1><Link to="/observations">返回观察列表</Link></>} />
       </Routes>
     </main>
   </>

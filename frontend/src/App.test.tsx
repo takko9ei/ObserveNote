@@ -9,13 +9,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('renders the observation landing page and navigation', async () => {
+test('renders the observation list page and navigation', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({ items: [], total: 0, page: 1, page_size: 20 }),
   }))
 
-  render(<MemoryRouter><App /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/observations']}><App /></MemoryRouter>)
 
   expect(screen.getByRole('heading', { name: '观察记录' })).toBeTruthy()
   expect(screen.getByRole('link', { name: '物种' }).getAttribute('href')).toBe('/species')
@@ -126,7 +126,7 @@ test('combines location and keyword filters and preserves both through paginatio
   expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=sparrow&page=1&location=Ueno', undefined)
   fireEvent.change(screen.getByLabelText('关键词'), { target: { value: 'bird' } })
   const next = await screen.findByRole('link', { name: '下一页' })
-  expect(next.getAttribute('href')).toBe('/?q=bird&location=Ueno&page=2')
+  expect(next.getAttribute('href')).toBe('/observations?q=bird&location=Ueno&page=2')
   fireEvent.click(next)
   expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=bird&page=2&location=Ueno', undefined)
 })
