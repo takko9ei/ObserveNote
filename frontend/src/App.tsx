@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, speciesGroups, type Observation, type ObservationSummary, type SpeciesSummary } from './api'
+import ThemeSelect from './ThemeSelect'
 import Dashboard from './Dashboard'
 import DataPage from './DataPage'
 import { PhotoGallery, PhotoWall } from './PhotoPages'
@@ -395,6 +396,7 @@ export default function App() {
   return <>
     <header><div className="topbar">
       <Link className="brand" to="/">ObserveNote</Link>
+      <ThemeSelect />
       <nav aria-label="主导航"><NavLink to="/" end>统计</NavLink><NavLink to="/observations">观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
         <NavLink to="/photos">照片</NavLink><NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
         <NavLink to="/data">数据</NavLink>
