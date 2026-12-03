@@ -36,4 +36,4 @@
 
 ## 质量门
 
-每个切片：后端 `pytest` 全绿；前端 `npm run build`（含 tsc）通过、已有 vitest 通过；新功能有相应测试；commit 信息说明切片与内容。
+每个切片：后端 `pytest` 全绿；前端 `npm run build`（含 tsc）通过、已有 vitest 通过；新功能有相应测试；commit 信息说明切片与内容。切片完成即直接 push 到 main（Li 2026-12-03 指示），PM 事后验收，问题以修复轮跟进。
