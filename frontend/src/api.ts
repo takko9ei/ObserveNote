@@ -111,10 +111,15 @@ interface Page<T> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch('/api' + path, init)
+  const response = await fetch('/api' + path, init).catch((reason) => {
+    if (init?.signal?.aborted) throw reason
+    throw new Error('无法连接服务器，请检查网络后重试。')
+  })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new Error(typeof body?.detail === 'string' ? body.detail : `请求失败（${response.status}）`)
+    if (typeof body?.detail === 'string') throw new Error(body.detail)
+    if (response.status === 422) throw new Error('输入内容有误，请检查日期、必填项或数值范围。')
+    throw new Error(`请求失败（${response.status}），请稍后重试。`)
   }
   return response.status === 204 ? undefined as T : response.json()
 }
@@ -159,9 +164,12 @@ export const api = {
     }),
   deleteTrip: (id: number) => request<void>('/trips/' + id, { method: 'DELETE' }),
   lifeList: () => request<LifeListItem[]>('/lifelist'),
-  observations: (q: string, page: number, location = '') => {
-    const params = new URLSearchParams({ q, page: String(page) })
-    if (location) params.set('location', location)
+  observations: (filters: URLSearchParams, page: number) => {
+    const params = new URLSearchParams({ q: filters.get('q') ?? '', page: String(page) })
+    for (const key of ['location', 'group', 'date_from', 'date_to']) {
+      const value = filters.get(key)
+      if (value) params.set(key, value)
+    }
     return request<Page<Observation>>('/observations?' + params)
   },
   async mapObservations(signal: AbortSignal) {

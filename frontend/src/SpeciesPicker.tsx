@@ -123,9 +123,9 @@ function CustomSpeciesForm({ onCreate, onCancel }: {
       {Object.entries(speciesGroups).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </select></label>
     <div className="fields">
-      <label>中文名<input name="name_zh" required /></label>
-      <label>英文名<input name="name_en" required /></label>
-      <label>学名<input name="scientific_name" required /></label>
+      <label>中文名<input name="name_zh" required pattern=".*\S.*" /></label>
+      <label>英文名<input name="name_en" required pattern=".*\S.*" /></label>
+      <label>学名<input name="scientific_name" required pattern=".*\S.*" /></label>
       <label>日文名（可选）<input name="name_ja" /></label>
     </div>
     <label>物种备注（可选）<textarea name="notes" rows={2} /></label>

@@ -22,7 +22,7 @@
 - 前端：React + Vite + TypeScript，地图使用 Leaflet + OpenStreetMap
 - 照片原图存储在 `backend/uploads/`，最长边不超过 400px 的缩略图存储在 `backend/uploads/thumbs/`
 
-## 运行方式
+## 开发模式
 
 需要 Python 3.11+ 和 Node.js 20+。从仓库根目录打开两个终端。
 
@@ -48,7 +48,40 @@ npm ci
 npm run dev
 ```
 
-Vite 会把 `/api` 和 `/uploads` 请求代理到 `localhost:8000`。也可以先在前端目录运行 `npm run build`，再启动后端，由 FastAPI 在 8000 端口同时提供网页和 API。
+Vite 会把 `/api` 和 `/uploads` 请求代理到 `localhost:8000`。
+
+## 生产运行
+
+从仓库根目录安装依赖并构建前端。
+
+```bash
+python3 -m venv backend/.venv
+backend/.venv/bin/python -m pip install -r backend/requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+同样在仓库根目录运行这条命令启动全站。
+
+```bash
+backend/.venv/bin/python -m uvicorn --app-dir backend app.main:app --host 127.0.0.1 --port 8000
+```
+
+打开 http://127.0.0.1:8000。FastAPI 从 `frontend/dist/` 托管网页，并在同一端口提供 `/api`、`/uploads` 和 `/docs`。
+
+## 演示数据
+
+安装后端依赖后，从仓库根目录运行：
+
+```bash
+backend/.venv/bin/python scripts/seed_demo.py
+```
+
+脚本在默认数据库中添加 3 次演示出行和 9 条跨月观察，包含多个类群、地图坐标和 3 张由 Pillow 生成的占位图。重复运行会跳过已有演示条目，保留现有数据，并补齐缺失的演示图片文件。如需使用独立的数据库和图片目录，可指定 `--database` 和 `--uploads`。
+
+## 观察筛选
+
+关键词、地点名、类群和日期范围可组合使用。起止日期可只填一项，含所选当天。列表日期与筛选统一使用日本时间（Asia/Tokyo），翻页保留所有筛选条件。
 
 ## 统计仪表盘
 

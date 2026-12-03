@@ -1,4 +1,6 @@
+from datetime import UTC, date, datetime, time
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy import func, or_, select, text
@@ -11,6 +13,7 @@ from ..schemas import ObservationFields, ObservationPage, ObservationRead
 from .species import match_names
 
 router = APIRouter(prefix="/observations", tags=["observations"])
+TOKYO = ZoneInfo("Asia/Tokyo")
 
 
 def get_observation(observation_id: int, db: Database) -> Observation:
@@ -34,8 +37,15 @@ def list_observations(
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     q: str = "",
     location: str = "",
+    group: str = "",
+    date_from: date | None = None,
+    date_to: date | None = None,
 ):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "结束日期不能早于开始日期")
     statement = select(Observation)
+    if group := group.strip():
+        statement = statement.where(Observation.species.has(Species.group == group))
     if query := q.strip():
         statement = statement.join(Observation.species).where(
             or_(
@@ -46,6 +56,13 @@ def list_observations(
         )
     if location_query := location.strip():
         statement = statement.where(Observation.location_name.icontains(location_query, autoescape=True))
+    # SQLite stores naive UTC timestamps. Both Tokyo calendar dates are inclusive.
+    if date_from and date_from > date.min:
+        start = datetime.combine(date_from, time.min, TOKYO).astimezone(UTC)
+        statement = statement.where(Observation.observed_at >= start.replace(tzinfo=None))
+    if date_to:
+        end = datetime.combine(date_to, time.max, TOKYO).astimezone(UTC)
+        statement = statement.where(Observation.observed_at <= end.replace(tzinfo=None))
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
     ordered = statement.options(joinedload(Observation.species)).order_by(
         Observation.observed_at.desc(), Observation.id.desc()

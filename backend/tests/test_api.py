@@ -611,3 +611,36 @@ def test_backup_round_trip_remaps_ids_and_recovers_photos(client, observation_da
             assert restored["photos"] == [{**photo, "observation_id": new_observation["id"]}]
     finally:
         target_engine.dispose()
+
+
+def test_observation_group_and_inclusive_tokyo_dates(client, observation_data):
+    insect = client.get("/api/species", params={"group": "insect", "limit": 1}).json()[0]
+    ids = []
+    for changes in [
+        {"observed_at": "2026-12-02T14:59:59.999999Z"},
+        {"observed_at": "2026-12-02T15:00:00Z"},
+        {"observed_at": "2026-12-03T14:59:59.999999Z"},
+        {"observed_at": "2026-12-03T15:00:00Z"},
+        {"species_id": insect["id"]},
+        {"location_name": "代代木公园"},
+        {"notes": None},
+    ]:
+        result = client.post("/api/observations", json={**observation_data, **changes})
+        assert result.status_code == 201
+        ids.append(result.json()["id"])
+
+    url = "/api/observations"
+    filters = {"q": "池边", "location": "上野", "group": "bird",
+               "date_from": "2026-12-03", "date_to": "2026-12-03", "page_size": 1}
+    for page, expected in [(1, ids[2]), (2, ids[1])]:
+        result = client.get(url, params={**filters, "page": page}).json()
+        assert result["total"] == 2
+        assert [item["id"] for item in result["items"]] == [expected]
+    for bound in ("date_from", "date_to"):
+        one_sided = {key: value for key, value in filters.items() if key != bound}
+        assert client.get(url, params=one_sided).json()["total"] == 3
+    assert client.get(url, params={"group": "insect"}).json()["total"] == 1
+    assert client.get(url, params={"date_from": "2026-02-30"}).status_code == 422
+    invalid = client.get(url, params={**filters, "date_to": "2026-12-02"})
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"] == "结束日期不能早于开始日期"

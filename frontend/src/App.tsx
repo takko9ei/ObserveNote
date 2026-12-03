@@ -10,10 +10,17 @@ import { ObservationMap, useMapObservations } from './ObservationMap'
 import { LifeList, TripList, TripRoute } from './TripPages'
 import { Names, Status, formatDate, useRequest } from './recordView'
 
+const tokyoDateTime = new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo',
+})
+
 function ObservationList() {
   const [params, setParams] = useSearchParams()
-  const q = params.get('q') ?? ''
-  const location = params.get('location') ?? ''
+  const filters = new URLSearchParams(params)
+  filters.delete('page')
+  const { q = '', location = '', group = '', date_from = '', date_to = '' } = Object.fromEntries(filters)
+  const dateError = date_from && date_to && date_from > date_to
+    ? '结束日期不能早于开始日期。' : ''
   function updateFilter(name: string, value: string) {
     const next = new URLSearchParams(params)
     next.delete('page')
@@ -35,27 +42,49 @@ function ObservationList() {
           <input type="search" value={location} placeholder="按地点名筛选"
             onChange={(event) => updateFilter('location', event.target.value)} />
         </label>
+        <label>类群
+          <select value={group} onChange={(event) => updateFilter('group', event.target.value)}>
+            <option value="">全部类群</option>
+            {Object.entries(speciesGroups).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <fieldset className="date-range">
+          <legend>观察日期（日本时间）</legend>
+          <div className="fields">
+            <label>开始日期<input type="date" value={date_from}
+              onChange={(event) => updateFilter('date_from', event.target.value)} /></label>
+            <label>结束日期<input type="date" value={date_to} aria-invalid={Boolean(dateError)}
+              aria-describedby={dateError ? 'date-error' : undefined}
+              onChange={(event) => updateFilter('date_to', event.target.value)} /></label>
+          </div>
+          {dateError && <p id="date-error" role="alert">{dateError}</p>}
+        </fieldset>
       </div>
-      <ObservationResults key={JSON.stringify([q, location, page])} q={q} location={location} page={page} />
+      {!dateError && <ObservationResults key={params.toString()} filters={filters} page={page} />}
     </>
   )
 }
 
-function ObservationResults({ q, location, page }: { q: string; location: string; page: number }) {
-  const [request] = useState(() => () => api.observations(q, page, location))
+function ObservationResults({ filters, page }: { filters: URLSearchParams; page: number }) {
+  const [request] = useState(() => () => api.observations(filters, page))
   const { data, error } = useRequest(request)
   if (!data) return <Status error={error} />
   const pages = Math.max(1, Math.ceil(data.total / data.page_size))
-  const pageUrl = (number: number) => '?' + new URLSearchParams({ q, location, page: String(number) })
+  const pageUrl = (number: number) => {
+    const next = new URLSearchParams(filters)
+    next.set('page', String(number))
+    return '?' + next
+  }
+  const filtered = [...filters.values()].some((value) => value.trim())
   return (
     <>
       {data.items.length ? <ul className="records">
         {data.items.map((item) => <li key={item.id}><Link to={`/observations/${item.id}`}>
           <Names species={item.species} />
-          <span className="metadata"><time dateTime={item.observed_at}>{formatDate.format(new Date(item.observed_at))}</time>
+          <span className="metadata"><time dateTime={item.observed_at}>{tokyoDateTime.format(new Date(item.observed_at))}</time>
             <span>{item.location_name}</span><span>{item.count} 个</span></span>
         </Link></li>)}
-      </ul> : <p>{(q.trim() || location.trim()) ? '没有符合筛选条件的观察。' : '这里还没有观察记录。'}</p>}
+      </ul> : <p>{data.total ? '这一页没有观察记录。' : filtered ? '没有符合筛选条件的观察。' : '这里还没有观察记录。'}</p>}
       {(pages > 1 || page > 1) && <nav className="pagination" aria-label="观察分页">
         {page > 1 && <Link to={pageUrl(Math.min(page - 1, pages))}>上一页</Link>}
         <span>第 {page} 页，共 {pages} 页</span>
@@ -242,7 +271,7 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
     <form onSubmit={submit}>
       <div className="fields">
         <label>日期时间<input name="observed_at" type="datetime-local" step="0.001" defaultValue={initialTime} required /></label>
-        <label>地点名<input name="location_name" defaultValue={observation?.location_name} required /></label>
+        <label>地点名<input name="location_name" defaultValue={observation?.location_name} required pattern=".*\S.*" title="请输入地点名" /></label>
       </div>
       <label>所属出行
         <select value={tripId} onChange={(event) => setTripId(event.target.value)}>
@@ -297,7 +326,7 @@ function MapPage() {
 export default function App() {
   const { search } = useLocation()
   const params = new URLSearchParams(search)
-  const legacyFilters = ['q', 'location', 'page'].some((key) => params.has(key))
+  const legacyFilters = ['q', 'location', 'group', 'date_from', 'date_to', 'page'].some((key) => params.has(key))
   return <>
     <header><div className="topbar">
       <Link className="brand" to="/">ObserveNote</Link>

@@ -117,17 +117,40 @@ test('filters the species list and opens a species with its observations and dat
   expect(screen.getByRole('link', { name: /上野公园.*3 个/ }).getAttribute('href')).toBe('/observations/2')
 })
 
-test('combines location and keyword filters and preserves both through pagination', async () => {
+test('combines all observation filters and preserves them through pagination', async () => {
   const fetch = vi.fn().mockResolvedValue(json({ items: [], total: 40, page: 1, page_size: 20 }))
   vi.stubGlobal('fetch', fetch)
   renderPage('/?q=sparrow&page=2')
 
   fireEvent.change(screen.getByLabelText('地点名'), { target: { value: 'Ueno' } })
   expect(screen.getByRole<HTMLInputElement>('searchbox', { name: '关键词' }).value).toBe('sparrow')
-  expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=sparrow&page=1&location=Ueno', undefined)
+  await waitFor(() => expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=sparrow&page=1&location=Ueno', undefined))
   fireEvent.change(screen.getByLabelText('关键词'), { target: { value: 'bird' } })
+  fireEvent.change(screen.getByLabelText('类群'), { target: { value: 'bird' } })
+  fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-06-01' } })
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-06-30' } })
   const next = await screen.findByRole('link', { name: '下一页' })
-  expect(next.getAttribute('href')).toBe('/observations?q=bird&location=Ueno&page=2')
+  const rest = 'location=Ueno&group=bird&date_from=2026-06-01&date_to=2026-06-30'
+  expect(next.getAttribute('href')).toBe('/observations?q=bird&' + rest + '&page=2')
   fireEvent.click(next)
-  expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=bird&page=2&location=Ueno', undefined)
+  await waitFor(() => expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=bird&page=2&' + rest, undefined))
 })
+
+test('shows inverted date ranges beside the date controls and skips the request', async () => {
+  const fetch = vi.fn().mockResolvedValue(json({ items: [], total: 0, page: 1, page_size: 20 }))
+  vi.stubGlobal('fetch', fetch)
+  renderPage('/observations?date_from=2026-06-03&date_to=2026-06-01')
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', '结束日期不能早于开始日期。')
+  expect(screen.getByLabelText('结束日期').getAttribute('aria-invalid')).toBe('true')
+  expect(fetch).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-06-03' } })
+  expect(await screen.findByText('没有符合筛选条件的观察。')).toBeTruthy()
+})
+
+test.each(['/observations', '/species', '/trips', '/lifelist', '/photos', '/map', '/'])(
+  'shows an API error in %s', async (path) => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    renderPage(path)
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '无法连接服务器，请检查网络后重试。')
+  },
+)

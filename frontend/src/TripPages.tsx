@@ -66,7 +66,7 @@ function TripForm({ trip }: { trip?: Trip }) {
     <Link to={cancel}>返回</Link>
     <h1>{trip ? '编辑出行' : '新建出行'}</h1>
     <form onSubmit={submit}>
-      <label>名称<input name="title" defaultValue={trip?.title} required /></label>
+      <label>名称<input name="title" defaultValue={trip?.title} required pattern=".*\S.*" title="请输入出行名称" /></label>
       <div className="fields">
         <label>日期<input name="date" type="date" defaultValue={trip?.date} required /></label>
         <label>地点名<input name="location_name" defaultValue={trip?.location_name} /></label>
@@ -144,7 +144,7 @@ export function LifeList() {
   const { data, error } = useRequest(api.lifeList)
   return <>
     <h1>生命清单</h1>
-    {!data ? <Status error={error} /> : data.length ? <div className="table-scroll">
+    {!data ? <Status error={error} /> : data.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="生命清单表格">
       <table className="life-list" aria-label="生命清单">
         <thead><tr><th scope="col">物种</th><th scope="col">首见日期</th>
           <th scope="col">观察次数</th><th scope="col">最近日期</th></tr></thead>

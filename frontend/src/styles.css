@@ -171,10 +171,20 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 .stat-counts div { padding: .65rem; background: #eef2e9; border-radius: .35rem; }
 .stat-counts dt { color: var(--muted); font-size: .875rem; }
 .stat-counts dd { margin: 0; color: var(--green); font-size: 1.65rem; font-weight: 700; }
-.monthly-chart { display: block; width: 100%; }
+.monthly-chart {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: .75rem .2rem;
+  color: var(--muted);
+  font-size: .875rem;
+  text-align: center;
+}
+.monthly-chart li { min-width: 0; overflow-wrap: anywhere; }
+.monthly-chart svg { display: block; width: min(100%, 1.75rem); height: 5rem; margin-inline: auto; }
+.monthly-chart time { display: block; border-top: 1px solid var(--line); }
 .monthly-chart rect, .group-chart rect { fill: var(--green); }
-.monthly-chart line { stroke: var(--line); }
-.monthly-chart text { fill: var(--muted); text-anchor: middle; font-size: 16px; }
 .group-chart { display: grid; gap: .65rem; list-style: none; padding: 0; }
 .group-chart li > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; }
 .group-chart li span { color: var(--muted); }
@@ -217,3 +227,39 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 .photo-summary, .photo-caption { padding: .75rem; }
 .photo-caption { gap: .65rem; }
 .photo-caption button { padding: .35rem .6rem; }
+
+.date-range { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: .4rem; }
+.date-range .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.date-range legend { font-weight: 600; }
+.date-range p { margin-bottom: 0; }
+.table-scroll:focus-visible { outline-offset: 0; }
+.map-popup a { display: inline-flex; align-items: center; min-height: 36px; }
+.leaflet-marker-icon.map-point { border: 0; background: transparent; box-shadow: none; }
+.leaflet-marker-icon.map-point::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--point-color, #535b65);
+  box-shadow: 0 0 0 1px #202b2399;
+}
+
+@media (max-width: 37.99rem) {
+  .topbar { gap: .25rem; }
+  .brand, .topbar nav a { display: grid; place-items: center; min-height: 44px; }
+  .topbar nav { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .topbar nav a { padding-inline: .15rem; white-space: nowrap; }
+  main { padding-top: 1.25rem; overflow-wrap: anywhere; }
+  main > a:first-child, .actions a, .pagination a { display: inline-flex; align-items: center; }
+  main > a:first-child, .button, button, .actions a, .pagination a, input, select { min-height: 44px; }
+  .monthly-chart { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .stat-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .life-list th, .life-list td { padding: .6rem .35rem; }
+  .life-list time { white-space: normal; }
+  .leaflet-touch .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
+}
+
+@media (max-width: 22rem) {
+  .date-range .fields { grid-template-columns: minmax(0, 1fr); }
+}

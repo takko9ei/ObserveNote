@@ -52,10 +52,10 @@ test('shows dashboard counts, monthly and group bars, and links to observations'
     for (const [label, value] of [['观察总数', '17'], ['本年观察', '12'], ['本月观察', '4'], ['已观察物种', '3'], ['地点数', '2']]) {
       expect(screen.getByText(label).nextElementSibling?.textContent).toBe(value)
     }
-    const chart = screen.getByRole('img', { name: '近 12 个月观察次数柱状图' })
+    const chart = screen.getByRole('list', { name: '近 12 个月观察次数柱状图' })
     const heights = [...chart.querySelectorAll('rect')].map((bar) => bar.getAttribute('height'))
-    expect(heights).toEqual([...Array(10).fill('0'), '110', '55'])
-    expect(within(chart).getByText('2026-12：4 次')).toBeTruthy()
+    expect(heights).toEqual([...Array(10).fill('0'), '80', '40'])
+    expect(within(chart).getByRole('listitem', { name: '2026-12：4 次' })).toBeTruthy()
     const groups = screen.getByRole('region', { name: '类群分布' })
     expect(within(groups).getByText('12 次观察 · 2 种')).toBeTruthy()
     expect(groups.querySelectorAll('svg')).toHaveLength(2)

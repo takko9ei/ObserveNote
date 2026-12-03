@@ -13,8 +13,8 @@ export function createMap(container: HTMLDivElement) {
 export function pointIcon(group: string) {
   return divIcon({
     className: `map-point map-point--${group}`,
-    iconSize: [18, 18],
-    popupAnchor: [0, -9],
+    iconSize: [32, 32],
+    popupAnchor: [0, -12],
   })
 }
 

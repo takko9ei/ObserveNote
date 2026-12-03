@@ -10,19 +10,18 @@ function MonthlyChart({ months }: { months: DashboardStats['monthly'] }) {
   const maximum = Math.max(...months.map((entry) => entry.observation_count))
   if (maximum <= 0) return <p>近 12 个月没有观察记录。</p>
 
-  return <svg className="monthly-chart" viewBox="0 0 600 180" role="img" aria-label="近 12 个月观察次数柱状图">
-    <line x1="0" x2="600" y1="142" y2="142" />
-    {months.map(({ month, observation_count }, index) => {
-      const x = index * 50 + 25
-      const height = observation_count / maximum * 110
-      return <g key={month} aria-label={`${month}：${observation_count} 次`}>
-        <title>{month}：{observation_count} 次</title>
-        <rect x={x - 14} y={142 - height} width="28" height={height} rx="2" />
-        <text x={x} y={134 - height}>{observation_count}</text>
-        <text x={x} y="164">{month.slice(5)}月</text>
-      </g>
+  return <ol className="monthly-chart" aria-label="近 12 个月观察次数柱状图">
+    {months.map(({ month, observation_count }) => {
+      const height = observation_count / maximum * 80
+      return <li key={month} aria-label={`${month}：${observation_count} 次`}>
+        <span>{observation_count}</span>
+        <svg viewBox="0 0 28 80" aria-hidden="true">
+          <rect x="3" y={80 - height} width="22" height={height} rx="2" />
+        </svg>
+        <time dateTime={month}>{Number(month.slice(5))}月</time>
+      </li>
     })}
-  </svg>
+  </ol>
 }
 
 function GroupChart({ groups }: { groups: DashboardStats['groups'] }) {
