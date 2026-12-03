@@ -125,6 +125,8 @@ function listTrips(page: number, pageSize = 20) {
 }
 
 export const api = {
+  importCsv: (file: File) => importFile<CsvImportReport>('/import/observations.csv', file),
+  restoreBackup: (file: File) => importFile<BackupRestoreReport>('/import/backup.json', file),
   observationPhotos: (id: string) => request<Photo[]>(`/observations/${id}/photos`),
   photoWall: (page: number) => request<Page<PhotoWallItem>>(`/photos?page=${page}`),
   uploadPhotos: (id: string, files: File[]) => {
@@ -190,4 +192,31 @@ export const api = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   }),
+}
+
+export interface CsvImportReport {
+  imported: number
+  failures: { row: number; reason: string }[]
+  created_species: number
+  default_species_group: string
+  created_trips: number
+}
+
+export interface BackupRestoreReport {
+  species: RestoreCount
+  trips: RestoreCount
+  observations: RestoreCount
+  photos: RestoreCount
+  skipped_photos: { id: number; reason: string }[]
+}
+
+interface RestoreCount {
+  restored: number
+  duplicates: number
+}
+
+function importFile<T>(path: string, file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return request<T>(path, { method: 'POST', body })
 }

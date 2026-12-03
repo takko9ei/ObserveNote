@@ -1,0 +1,95 @@
+import { type FormEvent, type ReactNode, useState } from 'react'
+import { api, type BackupRestoreReport, type CsvImportReport } from './api'
+
+function CsvReport({ report }: { report: CsvImportReport }) {
+  return <>
+    <p>成功导入 {report.imported} 行，失败 {report.failures.length} 行。</p>
+    {report.created_species > 0 &&
+      <p>新建自定义物种 {report.created_species} 种，默认类群为鸟类（{report.default_species_group}）。</p>}
+    {report.created_trips > 0 && <p>新建出行 {report.created_trips} 次。</p>}
+    {report.failures.length > 0 && <ul>
+      {report.failures.map(({ row, reason }) => <li key={row}>第 {row} 行：{reason}</li>)}
+    </ul>}
+  </>
+}
+
+function BackupReport({ report }: { report: BackupRestoreReport }) {
+  const labels = { species: '物种', trips: '出行', observations: '观察', photos: '照片' } as const
+  return <>
+    <ul>
+      {(Object.keys(labels) as (keyof typeof labels)[]).map((key) =>
+        <li key={key}>{labels[key]}：恢复 {report[key].restored} 条，跳过重复 {report[key].duplicates} 条</li>
+      )}
+    </ul>
+    {report.skipped_photos.length > 0 && <>
+      <p>另有 {report.skipped_photos.length} 张照片未恢复。</p>
+      <ul>
+        {report.skipped_photos.map(({ id, reason }) => <li key={id}>照片 #{id}：{reason}</li>)}
+      </ul>
+    </>}
+  </>
+}
+
+function ImportForm<T>({ title, accept, action, submitFile, confirmation, renderReport, children }: {
+  title: string
+  accept: string
+  action: string
+  submitFile: (file: File) => Promise<T>
+  confirmation?: string
+  renderReport: (report: T) => ReactNode
+  children?: ReactNode
+}) {
+  const [file, setFile] = useState<File>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [report, setReport] = useState<T>()
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!file || busy || (confirmation && !window.confirm(confirmation))) return
+    setBusy(true)
+    setError('')
+    setReport(undefined)
+    try {
+      setReport(await submitFile(file))
+    } catch (reason) {
+      setError((reason as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section>
+    <h2>{title}</h2>
+    {children}
+    <form onSubmit={submit}>
+      <label>{title}文件<input type="file" accept={accept} required disabled={busy}
+        onChange={(event) => setFile(event.target.files?.[0])} /></label>
+      <div className="actions"><button disabled={busy || !file}>{action}</button></div>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    <div role="status">
+      {busy ? <p>正在处理…</p> : report !== undefined && renderReport(report)}
+    </div>
+  </section>
+}
+
+export default function DataPage() {
+  return <>
+    <h1>数据</h1>
+    <section>
+      <h2>导出</h2>
+      <div className="actions">
+        <a className="button" href="/api/export/observations.csv" download>导出 CSV</a>
+        <a className="button" href="/api/export/backup.json" download>导出 JSON 备份</a>
+      </div>
+    </section>
+    <ImportForm title="CSV 导入" accept=".csv,text/csv" action="导入 CSV" submitFile={api.importCsv}
+      renderReport={(report) => <CsvReport report={report} />} />
+    <ImportForm title="JSON 恢复" accept=".json,application/json" action="恢复备份" submitFile={api.restoreBackup}
+      confirmation="将此备份合并到现有数据并跳过重复记录。确认恢复？"
+      renderReport={(report) => <BackupReport report={report} />}>
+      <p>恢复照片前，请先将原图和缩略图复制到服务器的上传目录。</p>
+    </ImportForm>
+  </>
+}

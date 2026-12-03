@@ -1,5 +1,7 @@
+import csv
+from shutil import copytree
 from collections import Counter
-from io import BytesIO
+from io import BytesIO, StringIO
 
 import pytest
 from fastapi.testclient import TestClient
@@ -470,3 +472,142 @@ def test_photo_wall_paginates_by_observation_time(client, observation_data):
             **photo, "observation": {key: observation[key] for key in ("id", "observed_at", "location_name", "count", "species")},
         }]
     assert client.get("/api/photos?page=3&page_size=1").json()["items"] == []
+
+
+CSV_HEADER = [
+    "name_zh", "name_en", "scientific_name", "observed_at", "location_name",
+    "latitude", "longitude", "count", "notes", "trip_title", "photo_count",
+]
+
+
+def csv_upload(*rows):
+    content = StringIO(newline="")
+    csv.writer(content).writerows([CSV_HEADER, *rows])
+    return {"file": ("observations.csv", content.getvalue().encode("utf-8-sig"), "text/csv")}
+
+
+def test_csv_export(client, observation_data):
+    trip = client.post("/api/trips", json={"title": "清晨", "date": "2026-12-03"}).json()
+    observation = client.post("/api/observations", json={
+        **observation_data, "notes": '池边, "树下"\n第二行', "trip_id": trip["id"],
+    }).json()
+    uploaded = client.post(f"/api/observations/{observation['id']}/photos", files={
+        "files": ("bird.png", image_bytes(), "image/png"),
+    })
+    assert uploaded.status_code == 201
+    response = client.get("/api/export/observations.csv")
+    assert response.headers["content-disposition"] == 'attachment; filename="observations.csv"'
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    assert list(csv.reader(StringIO(response.content.decode("utf-8-sig"), newline=""))) == [
+        CSV_HEADER,
+        [
+            "麻雀", observation["species"]["name_en"], "Passer montanus",
+            "2026-12-02T23:30:00+00:00", "上野公园", "35.715", "139.774",
+            "3", '池边, "树下"\n第二行', "清晨", "1",
+        ],
+    ]
+
+
+def test_csv_import_reports_row_failures_and_creates_trip(client):
+    row = ["", "", "Passer montanus", "2026-12-03T03:00:00Z", "公园", "", "139", "2", "两行\n备注", "晨游", "3"]
+    bad_date = [*row[:3], "not a date", *row[4:]]
+    bad_count = [*row[:7], "2.5", *row[8:]]
+    bad_latitude = [*row[:5], "95", *row[6:]]
+    bad_longitude = [*row[:6], "NaN", *row[7:]]
+    chinese_match = ["麻雀", "", "", *row[3:]]
+    response = client.post(
+        "/api/import/observations.csv",
+        files=csv_upload(row, bad_date, bad_count, bad_latitude, bad_longitude, chinese_match),
+    )
+    assert response.status_code == 200
+    report = response.json()
+    assert (report["imported"], report["created_species"], report["created_trips"]) == (2, 0, 1)
+    assert [error["row"] for error in report["failures"]] == [4, 6, 8, 10]
+    for error, field in zip(report["failures"], ["observed_at", "count", "latitude", "longitude"]):
+        assert field in error["reason"]
+    trip = client.get("/api/trips").json()["items"][0]
+    assert (trip["title"], trip["date"], trip["location_name"], trip["observation_count"]) == (
+        "晨游", "2026-12-03", "公园", 2,
+    )
+    assert client.get("/api/photos").json()["total"] == 0
+
+
+def test_csv_import_creates_unknown_species_once(client):
+    row = ["新鸟", "New bird", "Avis nova", "2026-12-03", "公园", "", "", "1", "", "", ""]
+    response = client.post("/api/import/observations.csv", files=csv_upload(row, row))
+    assert response.json() == {
+        "imported": 2, "failures": [], "created_species": 1, "created_trips": 0,
+        "default_species_group": "bird",
+    }
+    species = client.get("/api/species", params={"q": "Avis nova"}).json()[0]
+    assert (species["name_zh"], species["name_en"], species["group"], species["is_custom"]) == (
+        "新鸟", "New bird", "bird", True,
+    )
+
+
+def test_backup_round_trip_remaps_ids_and_recovers_photos(client, observation_data, tmp_path):
+    custom = client.post("/api/species", json={
+        "name_zh": "测试蝶", "name_en": "Test butterfly", "scientific_name": "Testus alba",
+        "group": "insect", "name_ja": "テスト", "notes": "自定义备注",
+    }).json()
+    trip = client.post("/api/trips", json={
+        "title": "巡访", "date": "2026-12-03", "location_name": "公园", "notes": "出行备注",
+    }).json()
+    original = client.post("/api/observations", json={
+        **observation_data, "species_id": custom["id"], "trip_id": trip["id"],
+    }).json()
+    assert client.post(
+        f"/api/observations/{original['id']}/photos",
+        files={"files": ("bird.png", image_bytes(), "image/png")},
+        data={"caption": "翅膀"},
+    ).status_code == 201
+    response = client.get("/api/export/backup.json")
+    assert response.headers["content-disposition"] == 'attachment; filename="backup.json"'
+    backup = response.json()
+    assert backup["observations"][0]["observed_at"] == original["observed_at"]
+    photo = backup["photos"][0]
+    assert set(photo) == {"id", "observation_id", "file_path", "thumb_path", "caption"}
+    assert photo["caption"] == "翅膀"
+
+    target_engine = make_engine(f"sqlite:///{tmp_path / 'target.db'}")
+    upload_dir = tmp_path / "restored"
+    try:
+        with TestClient(create_app(target_engine, tmp_path, upload_dir)) as target:
+            target.post("/api/species", json={
+                "name_zh": "另一种", "name_en": "Other", "scientific_name": "Testus altera", "group": "bird",
+            })
+            target.post("/api/trips", json={"title": "另一出行", "date": "2026-12-03"})
+            target.post("/api/observations", json=observation_data)
+
+            def restore():
+                result = target.post("/api/import/backup.json", files={"file": ("backup.json", response.content)})
+                assert result.status_code == 200, result.text
+                return result.json()
+
+            report = restore()
+            assert report["species"] == {"restored": 1, "duplicates": len(backup["species"]) - 1}
+            assert report["observations"] == report["trips"] == {"restored": 1, "duplicates": 0}
+            assert report["photos"] == {"restored": 0, "duplicates": 0}
+            assert [item["id"] for item in report["skipped_photos"]] == [photo["id"]]
+
+            copytree(tmp_path / "uploads", upload_dir, dirs_exist_ok=True)
+            report = restore()
+            assert report["observations"] == report["trips"] == {"restored": 0, "duplicates": 1}
+            assert report["photos"] == {"restored": 1, "duplicates": 0}
+            assert report["skipped_photos"] == []
+            assert restore()["photos"] == {"restored": 0, "duplicates": 1}
+
+            restored = target.get("/api/export/backup.json").json()
+            new_species = next(item for item in restored["species"] if item["name_zh"] == custom["name_zh"])
+            new_trip = next(item for item in restored["trips"] if item["title"] == trip["title"])
+            new_observation = next(item for item in restored["observations"] if item["species_id"] == new_species["id"])
+            assert new_observation["id"] != original["id"]
+            assert new_species == {**backup["species"][-1], "id": new_species["id"]}
+            assert new_trip == {**trip, "id": new_trip["id"]}
+            assert new_observation == {
+                **backup["observations"][0], "id": new_observation["id"],
+                "species_id": new_species["id"], "trip_id": new_trip["id"],
+            }
+            assert restored["photos"] == [{**photo, "observation_id": new_observation["id"]}]
+    finally:
+        target_engine.dispose()
