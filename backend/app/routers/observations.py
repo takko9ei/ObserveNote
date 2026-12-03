@@ -1,11 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response
-from sqlalchemy import func, or_, select
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import joinedload
 
 from ..db import Database
-from ..models import Observation, Species, Trip
+from ..models import Observation, Photo, Species, Trip
+from ..photo_storage import delete_photo_files
 from ..schemas import ObservationFields, ObservationPage, ObservationRead
 from .species import match_names
 
@@ -78,7 +79,15 @@ def update_observation(observation_id: int, data: ObservationFields, db: Databas
 
 
 @router.delete("/{observation_id}", status_code=204)
-def delete_observation(observation_id: int, db: Database):
-    db.delete(get_observation(observation_id, db))
+def delete_observation(observation_id: int, request: Request, db: Database):
+    # Hold the SQLite write lock while collecting paths for the cascading delete.
+    db.execute(text("BEGIN IMMEDIATE"))
+    observation = get_observation(observation_id, db)
+    paths = db.execute(
+        select(Photo.file_path, Photo.thumb_path).where(Photo.observation_id == observation_id)
+    ).all()
+    db.delete(observation)
     db.commit()
+    for file_path, thumb_path in paths:
+        delete_photo_files(request.app.state.upload_dir, file_path, thumb_path)
     return Response(status_code=204)

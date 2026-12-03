@@ -91,6 +91,18 @@ export interface DashboardStats {
   recent: TripDetail['observations']
 }
 
+export interface Photo {
+  id: number
+  observation_id: number
+  caption: string | null
+  file_url: string
+  thumb_url: string
+}
+
+export interface PhotoWallItem extends Photo {
+  observation: TripDetail['observations'][number]
+}
+
 interface Page<T> {
   items: T[]
   total: number
@@ -113,6 +125,19 @@ function listTrips(page: number, pageSize = 20) {
 }
 
 export const api = {
+  observationPhotos: (id: string) => request<Photo[]>(`/observations/${id}/photos`),
+  photoWall: (page: number) => request<Page<PhotoWallItem>>(`/photos?page=${page}`),
+  uploadPhotos: (id: string, files: File[]) => {
+    const body = new FormData()
+    for (const file of files) body.append('files', file)
+    return request<Photo[]>(`/observations/${id}/photos`, { method: 'POST', body })
+  },
+  saveCaption: (id: number, caption: string) => request<Photo>(`/photos/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ caption }),
+  }),
+  deletePhoto: (id: number) => request<void>(`/photos/${id}`, { method: 'DELETE' }),
   stats: () => request<DashboardStats>('/stats'),
   trips: listTrips,
   async allTrips() {

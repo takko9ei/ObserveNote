@@ -1,7 +1,9 @@
 from collections import Counter
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -20,7 +22,7 @@ def engine(tmp_path):
 
 @pytest.fixture
 def client(engine, tmp_path):
-    with TestClient(create_app(engine, tmp_path)) as client:
+    with TestClient(create_app(engine, tmp_path, tmp_path / "uploads")) as client:
         yield client
 
 
@@ -141,7 +143,7 @@ def test_seed_is_idempotent(client, engine):
 
 def test_serves_built_frontend_without_masking_api_errors(engine, tmp_path):
     (tmp_path / "index.html").write_text("<main>ObserveNote</main>", encoding="utf-8")
-    with TestClient(create_app(engine, tmp_path)) as client:
+    with TestClient(create_app(engine, tmp_path, tmp_path / "uploads")) as client:
         for path in ("/", "/observations/1/edit", "/species/1", "/map"):
             response = client.get(path, headers={"Accept": "text/html"})
             assert response.status_code == 200
@@ -209,7 +211,7 @@ def test_startup_preserves_populated_species_table(engine, tmp_path):
         db.add(Species(group="bird", name_zh="已有记录", name_en="Existing Bird",
                        scientific_name="Avis existens", is_custom=True))
         db.commit()
-    with TestClient(create_app(engine, tmp_path)) as client:
+    with TestClient(create_app(engine, tmp_path, tmp_path / "uploads")) as client:
         rows = client.get("/api/species").json()
         assert [row["name_zh"] for row in rows] == ["已有记录"]
 
@@ -376,3 +378,95 @@ def test_stats_tokyo_calendar_boundaries(client, observation_data, stats_clock):
     assert result["year_observations"] == 3
     assert result["month_observations"] == 2
     assert [entry["observation_count"] for entry in result["monthly"]] == [2, 1, *([0] * 8), 1, 2]
+
+
+def image_bytes(image_format="PNG", size=(800, 200)):
+    with Image.new("RGB", size, "darkgreen") as image, BytesIO() as buffer:
+        image.save(buffer, format=image_format)
+        return buffer.getvalue()
+
+
+@pytest.mark.parametrize("image_format,extension", [("JPEG", "jpg"), ("PNG", "png"), ("WEBP", "webp")])
+def test_photo_upload_and_caption(client, observation_data, tmp_path, image_format, extension):
+    observation = client.post("/api/observations", json=observation_data).json()
+    url = f"/api/observations/{observation['id']}/photos"
+    original = image_bytes(image_format)
+    response = client.post(
+        url,
+        files=[("files", (f"bird.{extension}", original)), ("files", ("second.png", image_bytes(size=(80, 200))))],
+        data={"caption": [" 雀群 ", ""]},
+    )
+    assert response.status_code == 201
+    first, second = response.json()
+    assert first["caption"] == "雀群"
+    assert second["caption"] is None
+    assert client.get(url).json() == [first, second]
+    assert (tmp_path / first["file_url"].lstrip("/")).read_bytes() == original
+    assert client.get(first["file_url"]).content == original
+    thumbnail = client.get(first["thumb_url"])
+    assert thumbnail.headers["content-type"] == "image/webp"
+    with Image.open(BytesIO(thumbnail.content)) as image:
+        assert image.size == (400, 100)
+    with Image.open(tmp_path / second["thumb_url"].lstrip("/")) as image:
+        assert image.size == (80, 200)
+    photo_url = f"/api/photos/{first['id']}"
+    assert client.patch(photo_url, json={"caption": "林间"}).json()["caption"] == "林间"
+    assert client.patch(photo_url, json={"caption": None}).json()["caption"] is None
+
+
+@pytest.mark.parametrize("invalid,reason", [
+    (b"invalid", "格式"),
+    (b"0" * (10 * 1024 * 1024 + 1), "10 MB"),
+])
+def test_photo_upload_rejects_invalid_batch(client, observation_data, tmp_path, invalid, reason):
+    observation = client.post("/api/observations", json=observation_data).json()
+    url = f"/api/observations/{observation['id']}/photos"
+    response = client.post(url, files=[
+        ("files", ("valid.png", image_bytes())),
+        ("files", ("invalid.png", invalid, "image/png")),
+    ])
+    assert response.status_code == 400
+    assert reason in response.json()["detail"]
+    assert client.get(url).json() == []
+    assert not any(path.is_file() for path in (tmp_path / "uploads").rglob("*"))
+
+
+def test_photo_deletion_removes_files(client, observation_data, tmp_path):
+    observation = client.post("/api/observations", json=observation_data).json()
+    observation_url = f"/api/observations/{observation['id']}"
+    photos_url = f"{observation_url}/photos"
+    photo, other = client.post(photos_url, files=[
+        ("files", ("one.png", image_bytes())),
+        ("files", ("two.png", image_bytes())),
+    ]).json()
+    url = f"/api/photos/{photo['id']}"
+    assert client.delete(url).status_code == 204
+    assert client.delete(url).status_code == 404
+    assert client.get(photos_url).json() == [other]
+    assert client.delete(observation_url).status_code == 204
+    assert client.get(photos_url).status_code == 404
+    assert client.get("/api/photos").json()["total"] == 0
+    for deleted in (photo, other):
+        for field in ("file_url", "thumb_url"):
+            assert not (tmp_path / deleted[field].lstrip("/")).exists()
+            assert client.get(deleted[field], headers={"Accept": "text/html"}).status_code == 404
+
+
+def test_photo_wall_paginates_by_observation_time(client, observation_data):
+    newer = client.post("/api/observations", json=observation_data).json()
+    older = client.post("/api/observations", json={
+        **observation_data, "observed_at": "2026-11-01T10:00:00Z", "location_name": "代代木公园",
+    }).json()
+    photos = []
+    for observation in (newer, older):
+        response = client.post(f"/api/observations/{observation['id']}/photos", files={"files": ("bird.png", image_bytes())})
+        photos.append(response.json()[0])
+    for page, observation, photo in zip((1, 2), (newer, older), photos):
+        result = client.get("/api/photos", params={"page": page, "page_size": 1}).json()
+        assert {key: result[key] for key in ("total", "page", "page_size")} == {
+            "total": 2, "page": page, "page_size": 1,
+        }
+        assert result["items"] == [{
+            **photo, "observation": {key: observation[key] for key in ("id", "observed_at", "location_name", "count", "species")},
+        }]
+    assert client.get("/api/photos?page=3&page_size=1").json()["items"] == []

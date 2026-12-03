@@ -28,6 +28,7 @@ test('reads every map page, skips incomplete coordinates and opens observation d
     .mockResolvedValueOnce(json({ items: [observation, { ...observation, id: 2, latitude: null }], total: 101, page_size: 100 }))
     .mockResolvedValueOnce(json({ items: [second], total: 101, page_size: 100 }))
     .mockResolvedValueOnce(json(observation))
+    .mockResolvedValueOnce(json([]))
   vi.stubGlobal('fetch', fetch)
   render(<MemoryRouter initialEntries={['/map']}><App /></MemoryRouter>)
 

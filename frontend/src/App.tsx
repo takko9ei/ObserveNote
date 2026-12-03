@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, speciesGroups, type Observation, type SpeciesSummary } from './api'
 import Dashboard from './Dashboard'
+import { PhotoGallery, PhotoWall } from './PhotoPages'
 import SpeciesPicker from './SpeciesPicker'
 import CoordinatePicker from './CoordinatePicker'
 import { ObservationMap, useMapObservations } from './ObservationMap'
@@ -137,6 +138,7 @@ function ObservationDetail({ id }: { id: string }) {
   const [load] = useState(() => () => api.observation(id))
   const { data, error } = useRequest(load)
   const navigate = useNavigate()
+  const { state } = useLocation()
   const [deleteError, setDeleteError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -173,6 +175,8 @@ function ObservationDetail({ id }: { id: string }) {
       <button className="danger" disabled={busy} onClick={remove}>删除观察</button>
     </div>
     {deleteError && <p role="alert">{deleteError}</p>}
+    {state?.uploaded > 0 && <p role="status">已上传 {state.uploaded} 张照片。</p>}
+    <PhotoGallery id={id} />
   </>
 }
 
@@ -185,6 +189,9 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
   const { data: trips, error: tripError } = useRequest(api.allTrips)
   const [selected, setSelected] = useState<SpeciesSummary | undefined>(observation?.species)
   const [failure, setFailure] = useState('')
+  const [savedId, setSavedId] = useState(observation?.id.toString())
+  const [files, setFiles] = useState<File[]>([])
+  const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [initialTime] = useState(() => localDateTime(observation ? new Date(observation.observed_at) : new Date()).slice(0, observation ? 23 : 16))
   const navigate = useNavigate()
@@ -206,8 +213,20 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
         count: Number(fields.get('count')),
         notes: String(fields.get('notes')).trim() || null,
         trip_id: tripId ? Number(tripId) : null,
-      }, observation?.id.toString())
-      navigate(`/observations/${saved.id}`, { replace: true })
+      }, savedId)
+      const id = String(saved.id)
+      setSavedId(id)
+      if (files.length) {
+        setUploading(true)
+        try {
+          await api.uploadPhotos(id, files)
+        } catch (reason) {
+          throw new Error(`观察已保存，照片上传失败：${(reason as Error).message}`)
+        } finally {
+          setUploading(false)
+        }
+      }
+      navigate(`/observations/${id}`, { replace: true, state: { uploaded: files.length } })
     } catch (reason) {
       setFailure((reason as Error).message)
       setBusy(false)
@@ -236,6 +255,12 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
       <CoordinatePicker latitude={observation?.latitude} longitude={observation?.longitude} />
       <label>数量<input name="count" type="number" min="1" step="1" defaultValue={observation?.count ?? 1} required /></label>
       <label>备注<textarea name="notes" rows={4} defaultValue={observation?.notes ?? ''} /></label>
+      <label>添加照片
+        <input type="file" multiple accept=".jpg,.jpeg,.png,.webp" disabled={busy}
+          aria-describedby="photo-limits" onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
+      </label>
+      <small id="photo-limits">JPG、PNG 或 WebP，单张最多 10 MB。保存观察时上传。</small>
+      {uploading && <p role="status">正在上传 {files.length} 张照片…</p>}
       {failure && <p role="alert">{failure}</p>}
       <div className="actions"><button disabled={busy || !selected}>保存观察</button><Link to={cancel}>取消</Link></div>
     </form>
@@ -276,7 +301,7 @@ export default function App() {
     <header><div className="topbar">
       <Link className="brand" to="/">ObserveNote</Link>
       <nav aria-label="主导航"><NavLink to="/" end>统计</NavLink><NavLink to="/observations">观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
-        <NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
+        <NavLink to="/photos">照片</NavLink><NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
       </nav>
     </div></header>
     <main>
@@ -285,6 +310,7 @@ export default function App() {
           ? <Navigate replace to={'/observations' + search} /> : <Dashboard />} />
         <Route path="/observations" element={<ObservationList />} />
         <Route path="/map" element={<MapPage />} />
+        <Route path="/photos" element={<PhotoWall />} />
         <Route path="/species" element={<SpeciesList />} />
         <Route path="/species/:id" element={<SpeciesDetail />} />
         <Route path="/trips" element={<TripList />} />

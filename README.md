@@ -20,7 +20,7 @@
 
 - 后端：FastAPI + SQLAlchemy + SQLite（零配置）
 - 前端：React + Vite + TypeScript，地图使用 Leaflet + OpenStreetMap
-- 照片存储在本地 `uploads/` 目录
+- 照片原图存储在 `backend/uploads/`，最长边不超过 400px 的缩略图存储在 `backend/uploads/thumbs/`
 
 ## 运行方式
 
@@ -48,7 +48,7 @@ npm ci
 npm run dev
 ```
 
-Vite 会把 `/api` 请求代理到 `localhost:8000`。也可以先在前端目录运行 `npm run build`，再启动后端，由 FastAPI 在 8000 端口同时提供网页和 API。
+Vite 会把 `/api` 和 `/uploads` 请求代理到 `localhost:8000`。也可以先在前端目录运行 `npm run build`，再启动后端，由 FastAPI 在 8000 端口同时提供网页和 API。
 
 ## 统计仪表盘
 
@@ -59,6 +59,10 @@ Vite 会把 `/api` 请求代理到 `localhost:8000`。也可以先在前端目�
 在「出行」中新建一次出行，再从出行详情直接新建观察，或在观察的新建和编辑表单中选择「所属出行」。删除出行会解除其所有观察的归属，原有观察仍可在观察列表中查看。
 
 「生命清单」根据全部观察自动汇总物种，按首见时间从早到晚显示首见日期、观察次数和最近日期。点击物种名称可查看该物种的全部观察。
+
+## 照片
+
+新建或编辑观察时可一次选择多张 JPG、PNG 或 WebP 照片，每张最多 10 MB（10 MiB）。在观察详情可打开原图、编辑说明或删除照片。主导航「照片」打开照片墙，按观察时间从新到旧浏览，点击照片可进入所属观察。
 
 ## 开发计划
 

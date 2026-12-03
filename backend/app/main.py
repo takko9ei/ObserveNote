@@ -9,7 +9,8 @@ from starlette.staticfiles import StaticFiles
 
 from .db import Base, engine
 from .models import Species
-from .routers import lifelist, observations, species, stats, trips
+from .photo_storage import UPLOAD_DIR
+from .routers import lifelist, observations, photos, species, stats, trips
 from .seed import import_species
 
 DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -28,9 +29,10 @@ class FrontendFiles(StaticFiles):
             return await super().get_response("index.html", scope)
 
 
-def create_app(database_engine=engine, dist_dir=DIST_DIR):
+def create_app(database_engine=engine, dist_dir=DIST_DIR, upload_dir=UPLOAD_DIR):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        (upload_dir / "thumbs").mkdir(parents=True, exist_ok=True)
         Base.metadata.create_all(database_engine)
         with Session(database_engine) as db:
             if db.scalar(select(Species.id).limit(1)) is None:
@@ -39,6 +41,9 @@ def create_app(database_engine=engine, dist_dir=DIST_DIR):
 
     app = FastAPI(title="ObserveNote", lifespan=lifespan)
     app.state.database_engine = database_engine
+    app.state.upload_dir = upload_dir
+    app.include_router(photos.router, prefix="/api")
+    app.mount("/uploads", StaticFiles(directory=upload_dir, check_dir=False), name="uploads")
     app.include_router(observations.router, prefix="/api")
     app.include_router(species.router, prefix="/api")
     app.include_router(trips.router, prefix="/api")

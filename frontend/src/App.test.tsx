@@ -64,6 +64,7 @@ test('creates and selects a custom species after an empty search', async () => {
       id: 4, species: { ...custom, id: 252 }, species_id: 252,
       observed_at: '2026-12-03T00:00:00Z', location_name: '上野公园', count: 1,
     }))
+    .mockResolvedValueOnce(json([]))
   vi.stubGlobal('fetch', fetch)
   renderPage('/observations/new')
 

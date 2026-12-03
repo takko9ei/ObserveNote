@@ -159,3 +159,25 @@ class DashboardStats(BaseModel):
     top_species: list[RankedSpecies]
     top_locations: list[RankedLocation]
     recent: list[TripObservation]
+
+
+class PhotoCaption(BaseModel):
+    caption: str | None
+
+
+class PhotoRead(PhotoCaption):
+    id: int
+    observation_id: int
+    file_url: str
+    thumb_url: str
+
+
+class PhotoWallItem(PhotoRead):
+    observation: TripObservation
+
+
+class PhotoPage(BaseModel):
+    items: list[PhotoWallItem]
+    total: int
+    page: int
+    page_size: int
