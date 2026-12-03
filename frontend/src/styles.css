@@ -321,3 +321,52 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 
 .duplicate-warning p { margin: 0; }
 .duplicate-warning ul { margin: .5rem 0 0; padding-inline-start: 1.25rem; }
+
+.print-checklist > a + .heading { margin-top: .6rem; }
+.print-date { display: none; }
+
+@media print {
+  :root:has(.print-checklist) {
+    color-scheme: light;
+    background: #fff;
+    color: #000;
+  }
+
+  #root:has(.print-checklist) > header,
+  .print-checklist :is(.no-print, nav, button, form, input, select, textarea) {
+    display: none;
+  }
+
+  main:has(.print-checklist) { width: auto; margin: 0; padding: 0; }
+
+  .print-checklist { font-size: 11pt; line-height: 1.4; overflow-wrap: anywhere; }
+  .print-checklist :is(a, .names, .metadata, .details dt) { color: inherit; text-decoration: none; }
+  .print-checklist .heading { display: block; margin: 0 0 6pt; break-after: avoid; }
+  .print-checklist h1 { font-size: 18pt; }
+  .print-checklist h2 { font-size: 14pt; }
+  .print-date { display: block; margin: 0 0 10pt; break-after: avoid; }
+  .print-checklist .details { margin-block: 0 10pt; gap: 2pt 8pt; }
+  .print-checklist .trip-checklist { margin-top: 0; }
+
+  .print-checklist .records { display: block; margin: 0; }
+  .print-checklist .records li > a {
+    padding: 5pt 0;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #ccc;
+    border-radius: 0;
+  }
+  .print-checklist .metadata { display: block; margin-top: 2pt; }
+  .print-checklist .metadata > * + * { margin-inline-start: 8pt; }
+
+  .print-checklist .table-scroll { overflow: visible; }
+  .print-checklist .life-list thead { display: table-header-group; background: transparent; }
+  .print-checklist .life-list th,
+  .print-checklist .life-list td { padding: 5pt 6pt; border-color: #ccc; }
+  .print-checklist .life-list time { white-space: normal; }
+
+  .print-checklist :is(.records li, .life-list tr) {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

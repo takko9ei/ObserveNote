@@ -1,4 +1,5 @@
-import { type FormEvent, useCallback, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type Trip, type TripDetail } from './api'
 import { formatDate, Names, Status, useRequest } from './recordView'
@@ -96,23 +97,23 @@ function TripDetails({ trip }: { trip: TripDetail }) {
     }
   }
 
-  return <>
-    <Link to="/trips">返回出行列表</Link>
-    <h1>{trip.title}</h1>
+  return <div className="print-checklist">
+    <Link className="no-print" to="/trips">返回出行列表</Link>
+    <ChecklistHeading title={trip.title} />
     <dl className="details">
       <dt>日期</dt><dd><time dateTime={trip.date}>{trip.date}</time></dd>
       <dt>地点</dt><dd>{trip.location_name || '—'}</dd>
-      <dt>备注</dt><dd className="notes">{trip.notes ?? '—'}</dd>
+      <dt className="no-print">备注</dt><dd className="notes no-print">{trip.notes ?? '—'}</dd>
     </dl>
-    <div className="actions">
+    <div className="actions no-print">
       <Link className="button" to={`/trips/${trip.id}/edit`}>编辑出行</Link>
       <button className="danger" disabled={busy} onClick={remove}>删除出行</button>
     </div>
-    {error && <p role="alert">{error}</p>}
+    {error && <p className="no-print" role="alert">{error}</p>}
     <section className="trip-checklist">
       <div className="heading">
         <h2>观察清单（{trip.observations.length}）</h2>
-        <Link className="button" to={`/observations/new?trip_id=${trip.id}`}>新建观察</Link>
+        <Link className="button no-print" to={`/observations/new?trip_id=${trip.id}`}>新建观察</Link>
       </div>
       {trip.observations.length ? <ul className="records">
         {trip.observations.map((item) => <li key={item.id}><Link to={`/observations/${item.id}`}>
@@ -123,7 +124,7 @@ function TripDetails({ trip }: { trip: TripDetail }) {
         </Link></li>)}
       </ul> : <p>这次出行还没有观察记录。</p>}
     </section>
-  </>
+  </div>
 }
 
 function LoadedTrip({ id, edit }: { id: string; edit: boolean }) {
@@ -140,21 +141,43 @@ export function TripRoute({ edit = false }: { edit?: boolean }) {
 
 const formatDay = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
 
+function ChecklistHeading({ title, ready = true }: { title: string; ready?: boolean }) {
+  const [printedAt, setPrintedAt] = useState(() => new Date())
+
+  useEffect(() => {
+    function updatePrintDate() {
+      flushSync(() => setPrintedAt(new Date()))
+    }
+    window.addEventListener('beforeprint', updatePrintDate)
+    return () => window.removeEventListener('beforeprint', updatePrintDate)
+  }, [])
+
+  return <>
+    <div className="heading">
+      <h1>{title}</h1>
+      {ready && <button className="no-print" type="button" onClick={() => window.print()}>打印</button>}
+    </div>
+    <p className="print-date">
+      打印日期 <time dateTime={printedAt.toISOString()}>{formatDay.format(printedAt)}</time>
+    </p>
+  </>
+}
+
 export function LifeList() {
   const { data, error } = useRequest(api.lifeList)
-  return <>
-    <h1>生命清单</h1>
+  return <div className="print-checklist">
+    <ChecklistHeading title="生命清单" ready={Boolean(data)} />
     {!data ? <Status error={error} /> : data.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="生命清单表格">
       <table className="life-list" aria-label="生命清单">
         <thead><tr><th scope="col">物种</th><th scope="col">首见日期</th>
-          <th scope="col">观察次数</th><th scope="col">最近日期</th></tr></thead>
+          <th scope="col">观察次数</th><th className="no-print" scope="col">最近日期</th></tr></thead>
         <tbody>{data.map((species) => <tr key={species.id}>
           <th scope="row"><Link to={`/species/${species.id}`}><Names species={species} /></Link></th>
           <td><time dateTime={species.first_observed_at}>{formatDay.format(new Date(species.first_observed_at))}</time></td>
           <td>{species.observation_count}</td>
-          <td><time dateTime={species.last_observed_at}>{formatDay.format(new Date(species.last_observed_at))}</time></td>
+          <td className="no-print"><time dateTime={species.last_observed_at}>{formatDay.format(new Date(species.last_observed_at))}</time></td>
         </tr>)}</tbody>
       </table>
     </div> : <p>记录观察后，物种会自动加入生命清单。</p>}
-  </>
+  </div>
 }

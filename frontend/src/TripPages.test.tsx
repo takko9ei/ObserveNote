@@ -121,3 +121,29 @@ test('links life list species to their detail and displays dates and observation
   fireEvent.click(link)
   expect(await screen.findByRole('heading', { name: '麻雀' })).toBeTruthy()
 })
+
+test.each([
+  {
+    path: '/trips/7', title: trip.title, data: { ...trip, observations: [observation] },
+    content: '.trip-checklist .records li', screenOnly: '新建观察',
+  },
+  {
+    path: '/lifelist', title: '生命清单',
+    data: [{ ...species, first_observed_at: observation.observed_at, last_observed_at: observation.observed_at, observation_count: 1 }],
+    content: '.life-list tbody tr', screenOnly: '最近日期',
+  },
+])('prints the loaded checklist at $path', async ({ path, title, data, content, screenOnly }) => {
+  vi.stubGlobal('fetch', vi.fn(async () => json(data)))
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+  open(path)
+
+  const button = await screen.findByRole('button', { name: '打印' })
+  const checklist = button.closest('.print-checklist')
+  expect(checklist?.querySelector('h1')?.textContent).toBe(title)
+  expect(checklist?.querySelector('.print-date time')?.textContent).toBeTruthy()
+  expect(checklist?.querySelector(content)?.textContent).toContain(species.name_zh)
+  expect(screen.getByText(screenOnly).classList.contains('no-print')).toBe(true)
+  expect(button.classList.contains('no-print')).toBe(true)
+  fireEvent.click(button)
+  expect(print).toHaveBeenCalledTimes(1)
+})
