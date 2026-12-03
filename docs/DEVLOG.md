@@ -296,3 +296,13 @@
 - 后端 `pytest -q` 通过 77 项，含本轮新增的 21 个测试实例，保留既有 TestClient 弃用警告。
 - 前端 `npm test` 首次与后端测试、构建并行时，照片详情测试等待原图链接超时。单独重跑全量 Vitest 后 47 项通过。
 - `npm run build -- --outDir .m03-build` 通过 TypeScript 检查与 Vite 构建。临时构建目录已清理。
+
+## 2026-12-04 · M-04 清理 TestClient 弃用警告
+
+- 将后端测试依赖由 `httpx>=0.27,<1` 替换为 `httpx2>=2,<3`，消除 Starlette TestClient 回退到 httpx 时的弃用警告。
+
+### 验证
+
+- 在现有 `backend/.venv` 安装 httpx2 后，`pytest -q` 通过 77 项，0 条警告。
+- 在全新临时 venv 按 `backend/requirements.txt` 安装后，后端全量 pytest 通过 77 项，0 条警告。临时 venv 已删除。
+- 前端 Vitest 通过 8 个测试文件中的 47 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
