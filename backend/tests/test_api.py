@@ -644,3 +644,43 @@ def test_observation_group_and_inclusive_tokyo_dates(client, observation_data):
     invalid = client.get(url, params={**filters, "date_to": "2026-12-02"})
     assert invalid.status_code == 422
     assert invalid.json()["detail"] == "结束日期不能早于开始日期"
+
+
+def test_observation_duplicates_use_tokyo_day_species_and_trimmed_location(client, observation_data):
+    species_id = client.get("/api/species", params={"q": "苍鹭"}).json()[0]["id"]
+
+    def create(**overrides):
+        response = client.post("/api/observations", json={
+            **observation_data, "location_name": "Ueno 公园", **overrides,
+        })
+        assert response.status_code == 201
+        return response.json()
+
+    first = create(observed_at="2026-12-02T15:00:00Z")
+    last = create(observed_at="2026-12-03T14:59:59.999999Z", count=5)
+    create(observed_at="2026-12-02T14:59:59.999999Z")
+    create(observed_at="2026-12-03T15:00:00Z")
+    create(location_name="Ueno 公园北门")
+    create(species_id=species_id)
+
+    response = client.get("/api/observations/duplicates", params={
+        "species_id": observation_data["species_id"],
+        "observed_at": "2026-12-03T12:00:00Z",
+        "location_name": "\t UENO 公园　",
+    })
+    assert response.status_code == 200
+    fields = ("id", "observed_at", "location_name", "count")
+    assert response.json() == [{key: item[key] for key in fields} for item in (last, first)]
+
+
+def test_observation_duplicate_check_excludes_edited_record(client, observation_data):
+    record = client.post("/api/observations", json=observation_data).json()
+    params = {key: record[key] for key in ("species_id", "observed_at", "location_name")}
+    params["observation_id"] = record["id"]
+    url = "/api/observations/duplicates"
+    response = client.get(url, params=params)
+    assert response.status_code == 200
+    assert response.json() == []
+
+    other = client.post("/api/observations", json=observation_data).json()
+    assert [item["id"] for item in client.get(url, params=params).json()] == [other["id"]]

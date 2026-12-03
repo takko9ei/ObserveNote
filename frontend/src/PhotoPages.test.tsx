@@ -58,6 +58,7 @@ test.each(['new', '4/edit'])('uploads multiple files from %s and can retry witho
   let uploads = 0
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/trips?')) return json({ items: [], total: 0, page_size: 100 })
+    if (url.startsWith('/api/observations/duplicates?')) return json([])
     if (url.startsWith('/api/species?')) return json([observation.species])
     if (url === '/api/observations/4/photos') {
       if (!init) return json([photo])

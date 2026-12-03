@@ -263,3 +263,15 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 @media (max-width: 22rem) {
   .date-range .fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.duplicate-warning {
+  padding: .75rem 1rem;
+  border: 1px solid #d5a62a;
+  border-radius: .5rem;
+  background: #fff4cc;
+  color: #563a07;
+  overflow-wrap: anywhere;
+}
+
+.duplicate-warning p { margin: 0; }
+.duplicate-warning ul { margin: .5rem 0 0; padding-inline-start: 1.25rem; }

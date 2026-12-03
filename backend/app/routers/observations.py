@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from ..db import Database
 from ..models import Observation, Photo, Species, Trip
 from ..photo_storage import delete_photo_files
-from ..schemas import ObservationFields, ObservationPage, ObservationRead
+from ..schemas import ObservationFields, ObservationPage, ObservationRead, SpeciesObservation
 from .species import match_names
 
 router = APIRouter(prefix="/observations", tags=["observations"])
@@ -78,6 +78,35 @@ def create_observation(data: ObservationFields, db: Database):
     db.add(observation)
     db.commit()
     return observation
+
+
+@router.get("/duplicates", response_model=list[SpeciesObservation])
+def find_duplicates(
+    db: Database,
+    species_id: Annotated[int, Query(gt=0)],
+    observed_at: datetime,
+    location_name: str,
+    observation_id: Annotated[int, Query(gt=0)] | None = None,
+):
+    location = location_name.strip().casefold()
+    if not location:
+        return []
+    try:
+        day = ObservationFields.normalize_timestamp(observed_at).astimezone(TOKYO).date()
+    except OverflowError as exc:
+        raise HTTPException(422, "日期超出支持范围") from exc
+
+    statement = select(Observation).where(Observation.species_id == species_id)
+    if day > date.min:
+        start = datetime.combine(day, time.min, TOKYO).astimezone(UTC)
+        statement = statement.where(Observation.observed_at >= start.replace(tzinfo=None))
+    end = datetime.combine(day, time.max, TOKYO).astimezone(UTC)
+    statement = statement.where(Observation.observed_at <= end.replace(tzinfo=None))
+    if observation_id is not None:
+        statement = statement.where(Observation.id != observation_id)
+
+    candidates = db.scalars(statement.order_by(Observation.observed_at.desc(), Observation.id.desc()))
+    return [record for record in candidates if record.location_name.strip().casefold() == location]
 
 
 @router.get("/{observation_id}", response_model=ObservationRead)

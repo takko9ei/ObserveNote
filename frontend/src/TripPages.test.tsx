@@ -79,6 +79,7 @@ test('shows the checklist and saves the default and cleared trip on observation 
     if (url === '/api/observations/4/photos') return json([])
     if (url === '/api/trips?page=1&page_size=100') return json({ items: [trip], total: 101, page_size: 100 })
     if (url === '/api/trips?page=2&page_size=100') return json({ items: [{ ...trip, id: 8, title: '河边' }], total: 101, page_size: 100 })
+    if (url.startsWith('/api/observations/duplicates?')) return json([])
     if (url.startsWith('/api/species?')) return json([species])
     if (init?.body) saved = { ...saved, ...JSON.parse(String(init.body)) }
     return json(saved)

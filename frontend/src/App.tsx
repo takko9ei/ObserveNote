@@ -1,6 +1,6 @@
-import { type FormEvent, useCallback, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, speciesGroups, type Observation, type SpeciesSummary } from './api'
+import { api, speciesGroups, type Observation, type ObservationSummary, type SpeciesSummary } from './api'
 import Dashboard from './Dashboard'
 import DataPage from './DataPage'
 import { PhotoGallery, PhotoWall } from './PhotoPages'
@@ -13,6 +13,40 @@ import { Names, Status, formatDate, useRequest } from './recordView'
 const tokyoDateTime = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo',
 })
+
+const tokyoCalendarDay = new Intl.DateTimeFormat('sv-SE', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Tokyo',
+})
+
+function useDuplicateCheck(query: string) {
+  const [result, setResult] = useState<{ query: string; matches: ObservationSummary[] }>()
+  const check = useRef<() => Promise<ObservationSummary[] | null>>(() => Promise.resolve([]))
+
+  useEffect(() => {
+    if (!query) return
+    const controller = new AbortController()
+    let pending: Promise<ObservationSummary[] | null> | undefined
+    const run = () => {
+      pending ??= api.duplicates(query, controller.signal).catch(() => []).then((matches) => {
+        if (controller.signal.aborted) return null
+        setResult({ query, matches })
+        return matches
+      })
+      return pending
+    }
+    check.current = run
+    const timer = window.setTimeout(run, 300)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [query])
+
+  return {
+    matches: query && result?.query === query ? result.matches : [],
+    checkNow: () => query ? check.current() : Promise.resolve([]),
+  }
+}
 
 function ObservationList() {
   const [params, setParams] = useSearchParams()
@@ -223,8 +257,22 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
   const [files, setFiles] = useState<File[]>([])
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [initialTime] = useState(() => localDateTime(observation ? new Date(observation.observed_at) : new Date()).slice(0, observation ? 23 : 16))
+  const [observedAt, setObservedAt] = useState(() => localDateTime(observation ? new Date(observation.observed_at) : new Date()).slice(0, observation ? 23 : 16))
+  const [locationName, setLocationName] = useState(observation?.location_name ?? '')
   const navigate = useNavigate()
+  const timestamp = new Date(observedAt)
+  const location = locationName.trim()
+  let duplicateQuery = ''
+  if (selected && location && Number.isFinite(timestamp.getTime())) {
+    const params = new URLSearchParams({
+      species_id: String(selected.id),
+      observed_at: tokyoCalendarDay.format(timestamp) + 'T00:00:00+09:00',
+      location_name: location,
+    })
+    if (savedId) params.set('observation_id', savedId)
+    duplicateQuery = params.toString()
+  }
+  const { matches, checkNow } = useDuplicateCheck(duplicateQuery)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -234,6 +282,8 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
     setBusy(true)
     setFailure('')
     try {
+      const checked = await checkNow()
+      if (!checked || (checked.length > 0 && matches.length === 0)) return
       const saved = await api.save({
         species_id: selected.id,
         observed_at: new Date(String(fields.get('observed_at'))).toISOString(),
@@ -259,6 +309,7 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
       navigate(`/observations/${id}`, { replace: true, state: { uploaded: files.length } })
     } catch (reason) {
       setFailure((reason as Error).message)
+    } finally {
       setBusy(false)
     }
   }
@@ -270,8 +321,8 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
     <SpeciesPicker selected={selected} onSelect={setSelected} />
     <form onSubmit={submit}>
       <div className="fields">
-        <label>日期时间<input name="observed_at" type="datetime-local" step="0.001" defaultValue={initialTime} required /></label>
-        <label>地点名<input name="location_name" defaultValue={observation?.location_name} required pattern=".*\S.*" title="请输入地点名" /></label>
+        <label>日期时间<input name="observed_at" type="datetime-local" step="0.001" value={observedAt} onChange={(event) => setObservedAt(event.target.value)} required /></label>
+        <label>地点名<input name="location_name" value={locationName} onChange={(event) => setLocationName(event.target.value)} required pattern=".*\S.*" title="请输入地点名" /></label>
       </div>
       <label>所属出行
         <select value={tripId} onChange={(event) => setTripId(event.target.value)}>
@@ -292,7 +343,21 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
       <small id="photo-limits">JPG、PNG 或 WebP，单张最多 10 MB。保存观察时上传。</small>
       {uploading && <p role="status">正在上传 {files.length} 张照片…</p>}
       {failure && <p role="alert">{failure}</p>}
-      <div className="actions"><button disabled={busy || !selected}>保存观察</button><Link to={cancel}>取消</Link></div>
+      {matches.length > 0 && <div className="duplicate-warning">
+        <p role="alert"><strong>发现疑似重复记录</strong></p>
+        <ul>
+          {matches.map((record) => <li key={record.id}>
+            <Link to={`/observations/${record.id}`}>
+              <time dateTime={record.observed_at}>{tokyoDateTime.format(new Date(record.observed_at))}</time>
+              {' · '}{record.location_name}{' · '}{record.count} 个
+            </Link>
+          </li>)}
+        </ul>
+      </div>}
+      <div className="actions">
+        <button disabled={busy || !selected}>{matches.length ? '仍要保存' : '保存观察'}</button>
+        <Link to={cancel}>取消</Link>
+      </div>
     </form>
   </>
 }

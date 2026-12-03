@@ -59,6 +59,7 @@ test('creates and selects a custom species after an empty search', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(json({ items: [], total: 0, page_size: 100 }))
     .mockResolvedValueOnce(json([]))
     .mockResolvedValueOnce(json({ ...custom, id: 252, is_custom: true }))
+    .mockResolvedValueOnce(json([]))
     .mockResolvedValueOnce(json({ id: 4 }))
     .mockResolvedValueOnce(json({
       id: 4, species: { ...custom, id: 252 }, species_id: 252,
@@ -154,3 +155,78 @@ test.each(['/observations', '/species', '/trips', '/lifelist', '/photos', '/map'
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', '无法连接服务器，请检查网络后重试。')
   },
 )
+
+const duplicate = {
+  id: 4, observed_at: '2026-12-02T23:30:00Z', location_name: '上野公园', count: 3,
+}
+
+function mockDuplicateCheck(matches: typeof duplicate[]) {
+  const observation = { ...duplicate, species: sparrow, species_id: sparrow.id }
+  const lookup = vi.fn((_params: URLSearchParams) => json(matches))
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/observations/duplicates?')) return lookup(new URLSearchParams(url.split('?')[1]))
+    if (url.startsWith('/api/species?')) return json([sparrow])
+    if (url.startsWith('/api/trips?')) return json({ items: [], total: 0, page_size: 100 })
+    if (url === '/api/observations/4/photos') return json([])
+    if (url === '/api/observations/4' || init?.method === 'POST') return json(observation)
+    return json({ items: [], total: 0, page_size: 20 })
+  })
+  vi.stubGlobal('fetch', fetch)
+  return { fetch, lookup }
+}
+
+async function selectSparrow() {
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索物种' }), { target: { value: '麻雀' } })
+  fireEvent.click(await screen.findByRole('button', { name: /麻雀/ }))
+}
+
+test('warns about matching observations and saves only after confirmation', async () => {
+  const { fetch, lookup } = mockDuplicateCheck([duplicate])
+  renderPage('/observations/new')
+  await selectSparrow()
+  const place = screen.getByLabelText('地点名')
+  fireEvent.change(place, { target: { value: '上野' } })
+  fireEvent.change(place, { target: { value: ' 上野公园 ' } })
+  expect(lookup).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: '保存观察' }))
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('发现疑似重复记录'))
+  const link = screen.getByRole('link', { name: /2026.*上野公园.*3 个/ })
+  expect(link.getAttribute('href')).toBe('/observations/4')
+  expect(screen.getByRole('link', { name: '取消' }).getAttribute('href')).toBe('/observations')
+  expect(lookup).toHaveBeenCalledTimes(1)
+  expect(lookup.mock.calls[0][0].get('location_name')).toBe('上野公园')
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+
+  fireEvent.click(screen.getByRole('button', { name: '仍要保存' }))
+  await screen.findByRole('heading', { name: '观察详情' })
+  expect(lookup).toHaveBeenCalledTimes(1)
+})
+
+test('debounces checks and keeps ordinary save available when no observation matches', async () => {
+  const { lookup } = mockDuplicateCheck([])
+  renderPage('/observations/new')
+  await selectSparrow()
+  const date = screen.getByLabelText('日期时间')
+  fireEvent.change(date, { target: { value: '' } })
+  fireEvent.change(screen.getByLabelText('地点名'), { target: { value: '上野' } })
+  expect(lookup).not.toHaveBeenCalled()
+  fireEvent.change(date, { target: { value: '2026-12-03T00:30' } })
+  fireEvent.change(screen.getByLabelText('地点名'), { target: { value: '上野公园' } })
+  await waitFor(() => expect(lookup).toHaveBeenCalledTimes(1))
+  expect(lookup.mock.calls[0][0].get('location_name')).toBe('上野公园')
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '保存观察' }))
+  await screen.findByRole('heading', { name: '观察详情' })
+  expect(lookup).toHaveBeenCalledTimes(1)
+})
+
+test('excludes the current observation from the edit form check', async () => {
+  const { lookup } = mockDuplicateCheck([])
+  renderPage('/observations/4/edit')
+  await waitFor(() => expect(lookup).toHaveBeenCalledTimes(1))
+  const params = lookup.mock.calls[0][0]
+  expect(params.get('observation_id')).toBe('4')
+  expect(params.get('observed_at')).toBe('2026-12-03T00:00:00+09:00')
+  expect(screen.queryByRole('alert')).toBeNull()
+})

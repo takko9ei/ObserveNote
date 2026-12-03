@@ -23,7 +23,7 @@ export interface SpeciesListItem extends Species {
 }
 
 export interface SpeciesDetail extends Species {
-  observations: Pick<Observation, 'id' | 'observed_at' | 'location_name' | 'count'>[]
+  observations: ObservationSummary[]
   first_observed_at: string | null
   last_observed_at: string | null
 }
@@ -52,6 +52,8 @@ export interface Observation extends ObservationInput {
   id: number
   species: SpeciesSummary & Pick<Species, 'group'>
 }
+
+export type ObservationSummary = Pick<Observation, 'id' | 'observed_at' | 'location_name' | 'count'>
 
 export interface TripInput {
   title: string
@@ -181,6 +183,8 @@ export const api = {
       if (!result.items.length || page * result.page_size >= result.total) return items
     }
   },
+  duplicates: (query: string, signal: AbortSignal) =>
+    request<ObservationSummary[]>('/observations/duplicates?' + query, { signal }),
   observation: (id: string) => request<Observation>('/observations/' + id),
   save: (data: ObservationInput, id?: string) =>
     request<Observation>(id ? '/observations/' + id : '/observations', {
