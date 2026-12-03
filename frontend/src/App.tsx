@@ -1,35 +1,11 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, speciesGroups, type Observation, type SpeciesSummary } from './api'
 import SpeciesPicker from './SpeciesPicker'
 import CoordinatePicker from './CoordinatePicker'
 import { ObservationMap, useMapObservations } from './ObservationMap'
-
-function useRequest<T>(load: () => Promise<T>) {
-  const [data, setData] = useState<T>()
-  const [error, setError] = useState('')
-  useEffect(() => {
-    let current = true
-    setData(undefined)
-    setError('')
-    load().then(
-      (result) => { if (current) setData(result) },
-      (reason) => { if (current) setError(reason.message || '无法连接服务器') },
-    )
-    return () => { current = false }
-  }, [load])
-  return { data, error }
-}
-
-function Status({ error }: { error: string }) {
-  return error ? <p role="alert">{error}</p> : <p role="status">加载中…</p>
-}
-
-function Names({ species }: { species: SpeciesSummary }) {
-  return <><strong>{species.name_zh}</strong><span className="names">{species.name_en} · <i>{species.scientific_name}</i></span></>
-}
-
-const formatDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+import { LifeList, TripList, TripRoute } from './TripPages'
+import { Names, Status, formatDate, useRequest } from './recordView'
 
 function ObservationList() {
   const [params, setParams] = useSearchParams()
@@ -189,7 +165,7 @@ function ObservationDetail({ id }: { id: string }) {
       <dt>经度</dt><dd>{data.longitude ?? '—'}</dd>
       <dt>数量</dt><dd>{data.count}</dd>
       <dt>备注</dt><dd className="notes">{data.notes ?? '—'}</dd>
-      <dt>所属出行</dt><dd>{data.trip_id ?? '—'}</dd>
+      <dt>所属出行</dt><dd>{data.trip_id == null ? '—' : <Link to={`/trips/${data.trip_id}`}>{data.trip_id}</Link>}</dd>
     </dl>
     <div className="actions">
       <Link className="button" to={`/observations/${id}/edit`}>编辑</Link>
@@ -203,7 +179,9 @@ function localDateTime(value: Date) {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 23)
 }
 
-function ObservationForm({ observation }: { observation?: Observation }) {
+function ObservationForm({ observation, initialTripId = '' }: { observation?: Observation; initialTripId?: string }) {
+  const [tripId, setTripId] = useState(observation?.trip_id?.toString() ?? initialTripId)
+  const { data: trips, error: tripError } = useRequest(api.allTrips)
   const [selected, setSelected] = useState<SpeciesSummary | undefined>(observation?.species)
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
@@ -226,7 +204,7 @@ function ObservationForm({ observation }: { observation?: Observation }) {
         longitude: coordinate('longitude'),
         count: Number(fields.get('count')),
         notes: String(fields.get('notes')).trim() || null,
-        trip_id: observation?.trip_id ?? null,
+        trip_id: tripId ? Number(tripId) : null,
       }, observation?.id.toString())
       navigate(`/observations/${saved.id}`, { replace: true })
     } catch (reason) {
@@ -235,7 +213,7 @@ function ObservationForm({ observation }: { observation?: Observation }) {
     }
   }
 
-  const cancel = observation ? `/observations/${observation.id}` : '/'
+  const cancel = observation ? `/observations/${observation.id}` : initialTripId ? `/trips/${initialTripId}` : '/'
   return <>
     <Link to={cancel}>返回</Link>
     <h1>{observation ? '编辑观察' : '新建观察'}</h1>
@@ -245,6 +223,15 @@ function ObservationForm({ observation }: { observation?: Observation }) {
         <label>日期时间<input name="observed_at" type="datetime-local" step="0.001" defaultValue={initialTime} required /></label>
         <label>地点名<input name="location_name" defaultValue={observation?.location_name} required /></label>
       </div>
+      <label>所属出行
+        <select value={tripId} onChange={(event) => setTripId(event.target.value)}>
+          <option value="">不属于任何出行</option>
+          {tripId && !trips?.some((trip) => String(trip.id) === tripId) &&
+            <option value={tripId}>{trips ? '所选出行已不存在' : `出行 #${tripId}`}</option>}
+          {trips?.map((trip) => <option key={trip.id} value={trip.id}>{trip.title}（{trip.date}）</option>)}
+        </select>
+      </label>
+      {!trips && <Status error={tripError ? `出行列表加载失败：${tripError}` : ''} />}
       <CoordinatePicker latitude={observation?.latitude} longitude={observation?.longitude} />
       <label>数量<input name="count" type="number" min="1" step="1" defaultValue={observation?.count ?? 1} required /></label>
       <label>备注<textarea name="notes" rows={4} defaultValue={observation?.notes ?? ''} /></label>
@@ -252,6 +239,13 @@ function ObservationForm({ observation }: { observation?: Observation }) {
       <div className="actions"><button disabled={busy || !selected}>保存观察</button><Link to={cancel}>取消</Link></div>
     </form>
   </>
+}
+
+function NewObservation() {
+  const [params] = useSearchParams()
+  const id = Number(params.get('trip_id'))
+  const tripId = Number.isSafeInteger(id) && id > 0 ? String(id) : ''
+  return <ObservationForm key={tripId} initialTripId={tripId} />
 }
 
 function EditObservation({ id }: { id: string }) {
@@ -278,7 +272,9 @@ export default function App() {
   return <>
     <header><div className="topbar">
       <Link className="brand" to="/">ObserveNote</Link>
-      <nav aria-label="主导航"><NavLink to="/" className={({ isActive }) => isActive || location.pathname.startsWith('/observations/') ? 'active' : undefined}>观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink></nav>
+      <nav aria-label="主导航"><NavLink to="/" className={({ isActive }) => isActive || location.pathname.startsWith('/observations/') ? 'active' : undefined}>观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
+        <NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
+      </nav>
     </div></header>
     <main>
       <Routes>
@@ -286,7 +282,12 @@ export default function App() {
         <Route path="/map" element={<MapPage />} />
         <Route path="/species" element={<SpeciesList />} />
         <Route path="/species/:id" element={<SpeciesDetail />} />
-        <Route path="/observations/new" element={<ObservationForm />} />
+        <Route path="/trips" element={<TripList />} />
+        <Route path="/trips/new" element={<TripRoute edit />} />
+        <Route path="/trips/:id" element={<TripRoute />} />
+        <Route path="/trips/:id/edit" element={<TripRoute edit />} />
+        <Route path="/lifelist" element={<LifeList />} />
+        <Route path="/observations/new" element={<NewObservation />} />
         <Route path="/observations/:id" element={<ObservationRoute />} />
         <Route path="/observations/:id/edit" element={<ObservationRoute edit />} />
         <Route path="*" element={<><h1>页面不存在</h1><Link to="/">返回观察列表</Link></>} />

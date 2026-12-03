@@ -212,3 +212,84 @@ def test_startup_preserves_populated_species_table(engine, tmp_path):
     with TestClient(create_app(engine, tmp_path)) as client:
         rows = client.get("/api/species").json()
         assert [row["name_zh"] for row in rows] == ["已有记录"]
+
+
+def test_trip_crud_and_pagination(client):
+    url = "/api/trips"
+    trip = {"title": " 上野观鸟 ", "date": "2026-12-03", "location_name": "上野公园", "notes": "上午"}
+    assert client.post(url, json={"date": trip["date"]}).status_code == 422
+    assert client.post(url, json={**trip, "title": " "}).status_code == 422
+    assert client.post(url, json={**trip, "date": "2026-02-30"}).status_code == 422
+    response = client.post(url, json=trip)
+    assert response.status_code == 201
+    created = response.json()
+    assert created == {**trip, "id": created["id"], "title": "上野观鸟"}
+    detail = f"{url}/{created['id']}"
+    assert client.get(detail).json() == {**created, "observations": []}
+
+    older = client.post(url, json={"title": "河边", "date": "2026-12-01"}).json()
+    page = client.get(url, params={"page_size": 1}).json()
+    assert page == {"items": [{**created, "observation_count": 0}], "total": 2, "page": 1, "page_size": 1}
+    assert client.get(url, params={"page": 2, "page_size": 1}).json()["items"] == [
+        {**older, "observation_count": 0}
+    ]
+    assert client.get(url, params={"page_size": 101}).status_code == 422
+
+    updated = {**created, "title": "晨间观鸟", "date": "2026-12-04", "location_name": "", "notes": None}
+    response = client.put(detail, json=updated)
+    assert response.status_code == 200
+    assert response.json() == updated
+    assert client.get(detail).json() == {**updated, "observations": []}
+    response = client.delete(detail)
+    assert response.status_code == 204
+    assert response.content == b""
+    assert client.get(detail).status_code == 404
+    assert client.put(detail, json=trip).status_code == 404
+    assert client.delete(detail).status_code == 404
+    assert client.get(url).json()["total"] == 1
+
+
+def test_trip_checklist_and_observation_unlink(client, observation_data):
+    trip_id = client.post("/api/trips", json={"title": "观鸟", "date": "2026-12-03"}).json()["id"]
+    trip_url = f"/api/trips/{trip_id}"
+    url = "/api/observations"
+    assert client.post(url, json={**observation_data, "trip_id": trip_id + 1}).status_code == 422
+    later = client.post(url, json={**observation_data, "trip_id": trip_id}).json()
+    earlier = client.post(url, json={
+        **observation_data, "observed_at": "2026-12-03T07:00:00+09:00",
+        "location_name": "池边", "count": 2,
+    }).json()
+    earlier_url = f"{url}/{earlier['id']}"
+    assert later["trip_id"] == trip_id
+    assert earlier["trip_id"] is None
+    assert client.put(earlier_url, json={**earlier, "trip_id": trip_id}).json()["trip_id"] == trip_id
+    assert client.put(earlier_url, json={**earlier, "trip_id": None}).json()["trip_id"] is None
+    assert client.put(earlier_url, json={**earlier, "trip_id": trip_id}).status_code == 200
+    unrelated = client.post(url, json=observation_data).json()
+
+    checklist = client.get(trip_url).json()["observations"]
+    keys = ("id", "species", "observed_at", "location_name", "count")
+    assert checklist == [{key: observation[key] for key in keys} for observation in (earlier, later)]
+    assert client.get("/api/trips").json()["items"][0]["observation_count"] == 2
+    assert client.delete(trip_url).status_code == 204
+    assert client.get(f"{url}/{later['id']}").json() == {**later, "trip_id": None}
+    assert client.get(earlier_url).json() == earlier
+    assert client.get(f"{url}/{unrelated['id']}").json() == unrelated
+
+
+def test_lifelist_only_observed_species_counts_and_dates(client, observation_data):
+    assert client.get("/api/lifelist").json() == []
+    species_id = client.get("/api/species", params={"q": "苍鹭"}).json()[0]["id"]
+    for data in (
+        {**observation_data, "observed_at": "2026-12-05T08:00:00+09:00", "count": 50},
+        {**observation_data, "observed_at": "2026-12-01T08:00:00+09:00"},
+        {**observation_data, "species_id": species_id},
+    ):
+        assert client.post("/api/observations", json=data).status_code == 201
+
+    rows = client.get("/api/lifelist").json()
+    assert [row["name_zh"] for row in rows] == ["麻雀", "苍鹭"]
+    assert [row["observation_count"] for row in rows] == [2, 1]
+    assert rows[0]["first_observed_at"] == "2026-11-30T23:00:00Z"
+    assert rows[0]["last_observed_at"] == "2026-12-04T23:00:00Z"
+    assert rows[1]["first_observed_at"] == rows[1]["last_observed_at"] == "2026-12-02T23:30:00Z"

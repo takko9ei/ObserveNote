@@ -38,7 +38,8 @@ function renderPage(path: string) {
 }
 
 test('searches Japanese names for suggestions and selects a species', async () => {
-  const fetch = vi.fn().mockResolvedValue(json([sparrow]))
+  const fetch = vi.fn().mockResolvedValueOnce(json({ items: [], total: 0, page_size: 100 }))
+    .mockResolvedValue(json([sparrow]))
   vi.stubGlobal('fetch', fetch)
   renderPage('/observations/new')
 
@@ -55,7 +56,8 @@ test('creates and selects a custom species after an empty search', async () => {
     group: 'insect', name_zh: '测试蝶', name_en: 'Test butterfly',
     scientific_name: 'Papilio exemplaris', name_ja: null, notes: null,
   }
-  const fetch = vi.fn().mockResolvedValueOnce(json([]))
+  const fetch = vi.fn().mockResolvedValueOnce(json({ items: [], total: 0, page_size: 100 }))
+    .mockResolvedValueOnce(json([]))
     .mockResolvedValueOnce(json({ ...custom, id: 252, is_custom: true }))
     .mockResolvedValueOnce(json({ id: 4 }))
     .mockResolvedValueOnce(json({

@@ -53,8 +53,33 @@ export interface Observation extends ObservationInput {
   species: SpeciesSummary & Pick<Species, 'group'>
 }
 
-interface ObservationPage {
-  items: Observation[]
+export interface TripInput {
+  title: string
+  date: string
+  location_name: string
+  notes: string | null
+}
+
+export interface Trip extends TripInput {
+  id: number
+}
+
+export interface TripListItem extends Trip {
+  observation_count: number
+}
+
+export interface TripDetail extends Trip {
+  observations: Pick<Observation, 'id' | 'observed_at' | 'location_name' | 'count' | 'species'>[]
+}
+
+export interface LifeListItem extends SpeciesSummary {
+  observation_count: number
+  first_observed_at: string
+  last_observed_at: string
+}
+
+interface Page<T> {
+  items: T[]
   total: number
   page: number
   page_size: number
@@ -69,17 +94,40 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? undefined as T : response.json()
 }
 
+function listTrips(page: number, pageSize = 20) {
+  const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
+  return request<Page<TripListItem>>('/trips?' + params)
+}
+
 export const api = {
+  trips: listTrips,
+  async allTrips() {
+    const items: TripListItem[] = []
+    for (let page = 1; ; page++) {
+      const result = await listTrips(page, 100)
+      items.push(...result.items)
+      if (!result.items.length || page * result.page_size >= result.total) return items
+    }
+  },
+  trip: (id: string) => request<TripDetail>('/trips/' + id),
+  saveTrip: (data: TripInput, id?: number) =>
+    request<Trip>(id === undefined ? '/trips' : '/trips/' + id, {
+      method: id === undefined ? 'POST' : 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  deleteTrip: (id: number) => request<void>('/trips/' + id, { method: 'DELETE' }),
+  lifeList: () => request<LifeListItem[]>('/lifelist'),
   observations: (q: string, page: number, location = '') => {
     const params = new URLSearchParams({ q, page: String(page) })
     if (location) params.set('location', location)
-    return request<ObservationPage>('/observations?' + params)
+    return request<Page<Observation>>('/observations?' + params)
   },
   async mapObservations(signal: AbortSignal) {
     const items: Observation[] = []
     for (let page = 1; ; page++) {
       const params = new URLSearchParams({ page: String(page), page_size: '100' })
-      const result = await request<ObservationPage>('/observations?' + params, { signal })
+      const result = await request<Page<Observation>>('/observations?' + params, { signal })
       items.push(...result.items)
       if (!result.items.length || page * result.page_size >= result.total) return items
     }

@@ -140,3 +140,14 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 .map-point--selected { --point-color: var(--green); }
 .map-popup { overflow-wrap: anywhere; }
 .map-popup > div + div { border-top: 1px solid var(--line); margin-top: .4rem; padding-top: .4rem; }
+
+.topbar nav { flex-wrap: wrap; }
+.trip-checklist { margin-top: 2rem; }
+.trip-checklist h2 { margin: 0; }
+.table-scroll { overflow-x: auto; }
+.life-list { width: 100%; border-collapse: collapse; text-align: left; }
+.life-list th, .life-list td { padding: .7rem .6rem; border-bottom: 1px solid var(--line); }
+.life-list thead { background: #eef2e9; }
+.life-list time { white-space: nowrap; }
+.life-list th[scope="row"] { overflow-wrap: anywhere; }
+.life-list .names { font-weight: normal; }

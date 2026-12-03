@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date as Date, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -83,3 +83,46 @@ class SpeciesDetail(SpeciesRead):
     observations: list[SpeciesObservation]
     first_observed_at: datetime | None
     last_observed_at: datetime | None
+
+
+class TripFields(BaseModel):
+    title: Location
+    date: Date
+    location_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
+    notes: str | None = None
+
+
+class TripRead(TripFields):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+
+
+class TripListItem(TripRead):
+    observation_count: int
+
+
+class TripPage(BaseModel):
+    items: list[TripListItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class TripObservation(SpeciesObservation):
+    species: SpeciesSummary
+
+
+class TripDetail(TripRead):
+    observations: list[TripObservation]
+
+
+class LifeListItem(SpeciesSummary):
+    observation_count: int
+    first_observed_at: datetime
+    last_observed_at: datetime
+
+    @field_validator("first_observed_at", "last_observed_at")
+    @classmethod
+    def normalize_timestamp(cls, value: datetime) -> datetime:
+        return ObservationFields.normalize_timestamp(value)
