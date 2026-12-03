@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { latLng, Marker } from 'leaflet'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -35,7 +35,7 @@ test('reads every map page, skips incomplete coordinates and opens observation d
   expect(fetch.mock.calls.slice(0, 2).map(([url]) => url)).toEqual([
     '/api/observations?page=1&page_size=100', '/api/observations?page=2&page_size=100',
   ])
-  expect(map.querySelectorAll('.leaflet-marker-icon')).toHaveLength(2)
+  await waitFor(() => expect(map.querySelectorAll('.leaflet-marker-icon')).toHaveLength(2))
   expect(map.querySelector('.map-point--insect')).toBeTruthy()
   expect(screen.getByRole('list', { name: '类群图例' }).children).toHaveLength(6)
 

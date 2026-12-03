@@ -49,3 +49,9 @@
 ### 已知问题与遗留
 
 - 底图依赖网络连接。本环境的 Chromium 直接访问 OSM 时出现代理隧道错误，瓦片验证通过测试转发完成。
+
+### S3-fix · 地图测试偶发失败
+
+- 修复前运行 `npm test` 10 轮，第 1 轮与后端 pytest 并行。第 3 轮的 `reads every map page, skips incomplete coordinates and opens observation details` 失败，地图标记断言预期 2 个、实际 0 个，其余 9 轮各通过 8 项。
+- 地图容器随 React 渲染进入 DOM，Leaflet 标记随后由 `useEffect` 添加。原测试在找到容器后立即检查标记，可能早于该 effect。改用 `waitFor` 等待两个标记出现，再检查类群、弹窗和详情跳转。改动仅涉及测试和开发日志。
+- 修复后 `npm test` 连续 10 轮各通过 8 项，第 1 轮与后端 pytest 并行。后端修复前后各跑 1 轮，均通过 18 项并保留原有弃用警告。`npm run build` 通过 1 次。
