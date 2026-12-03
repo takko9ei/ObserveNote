@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App'
@@ -49,6 +49,26 @@ test('searches Japanese names for suggestions and selects a species', async () =
   expect(fetch).toHaveBeenCalledWith('/api/species?q=%E3%82%B9%E3%82%BA%E3%83%A1&group=&limit=12', undefined)
   expect(search.value).toBe('麻雀')
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '保存观察' }).disabled).toBe(false)
+})
+
+test('Escape closes species suggestions and returns focus from a candidate to the search input', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [], total: 0, page_size: 100 }))
+    .mockResolvedValue(json([sparrow])))
+  renderPage('/observations/new')
+
+  const search = screen.getByRole('searchbox', { name: '搜索物种' })
+  act(() => search.focus())
+  fireEvent.change(search, { target: { value: '麻雀' } })
+  const candidate = await screen.findByRole('button', { name: /麻雀.*スズメ/ })
+  expect(screen.getByRole('list', { name: '候选物种' })).toContain(candidate)
+  // jsdom does not move focus on Tab, so focus its destination directly.
+  act(() => candidate.focus())
+  expect(document.activeElement).toBe(candidate)
+
+  fireEvent.keyDown(candidate, { key: 'Escape' })
+
+  expect(screen.queryByRole('list', { name: '候选物种' })).toBeNull()
+  expect(document.activeElement).toBe(search)
 })
 
 test('creates and selects a custom species after an empty search', async () => {

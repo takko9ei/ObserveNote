@@ -306,3 +306,13 @@
 - 在现有 `backend/.venv` 安装 httpx2 后，`pytest -q` 通过 77 项，0 条警告。
 - 在全新临时 venv 按 `backend/requirements.txt` 安装后，后端全量 pytest 通过 77 项，0 条警告。临时 venv 已删除。
 - 前端 Vitest 通过 8 个测试文件中的 47 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
+
+## 2026-12-04 · M-05 修复物种候选列表的 Escape 关闭行为
+
+- 新建或编辑观察时，焦点移到物种候选按钮后按 Escape，候选列表仍然可见。Escape 关闭列表并将焦点送回搜索框时，搜索框的 `onFocus` 在同一次事件处理中重新打开了列表。
+- 在 Escape 恢复搜索框焦点期间，用 ref 跳过这次自动展开。焦点回到搜索框后列表保持关闭，继续输入即可打开候选列表。
+
+### 验证
+
+- 新增 Vitest 回归测试，用 jsdom 将焦点移到候选按钮以模拟 Tab 的结果，按 Escape 后检查列表消失且焦点回到搜索框。修复前列表仍可见，修复后测试通过。
+- 后端 `pytest -q` 通过 77 项，前端 `npm test` 通过 48 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。

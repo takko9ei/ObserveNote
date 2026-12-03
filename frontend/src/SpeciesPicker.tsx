@@ -13,6 +13,7 @@ export default function SpeciesPicker({ selected, onSelect }: Props) {
   const [creating, setCreating] = useState(false)
   const [open, setOpen] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const restoringFocusAfterEscape = useRef(false)
   const keyword = query.trim()
 
   useEffect(() => {
@@ -45,13 +46,15 @@ export default function SpeciesPicker({ selected, onSelect }: Props) {
     onKeyDown={(event) => {
       if (event.key === 'Escape' && open) {
         setOpen(false)
+        restoringFocusAfterEscape.current = true
         input.current?.focus()
+        restoringFocusAfterEscape.current = false
       }
     }}>
     <label>搜索物种
       <input ref={input} type="search" autoComplete="off" value={query}
         placeholder="输入中文名、英文名、学名或日文名"
-        onFocus={() => { if (!selected) setOpen(true) }}
+        onFocus={() => { if (!selected && !restoringFocusAfterEscape.current) setOpen(true) }}
         onChange={(event) => {
           const next = event.target.value
           setQuery(next)
