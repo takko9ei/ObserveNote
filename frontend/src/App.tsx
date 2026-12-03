@@ -4,6 +4,7 @@ import { api, speciesGroups, type Observation, type ObservationSummary, type Spe
 import Dashboard from './Dashboard'
 import DataPage from './DataPage'
 import { PhotoGallery, PhotoWall } from './PhotoPages'
+import LocationPicker from './LocationPicker'
 import SpeciesPicker from './SpeciesPicker'
 import CoordinatePicker from './CoordinatePicker'
 import { ObservationMap, useMapObservations } from './ObservationMap'
@@ -72,10 +73,8 @@ function ObservationList() {
           <input type="search" value={q} placeholder="搜索物种、地点或备注"
             onChange={(event) => updateFilter('q', event.target.value)} />
         </label>
-        <label>地点名
-          <input type="search" value={location} placeholder="按地点名筛选"
-            onChange={(event) => updateFilter('location', event.target.value)} />
-        </label>
+        <LocationPicker type="search" value={location} placeholder="按地点名筛选"
+          onChange={(value) => updateFilter('location', value)} />
         <label>类群
           <select value={group} onChange={(event) => updateFilter('group', event.target.value)}>
             <option value="">全部类群</option>
@@ -322,7 +321,8 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
     <form onSubmit={submit}>
       <div className="fields">
         <label>日期时间<input name="observed_at" type="datetime-local" step="0.001" value={observedAt} onChange={(event) => setObservedAt(event.target.value)} required /></label>
-        <label>地点名<input name="location_name" value={locationName} onChange={(event) => setLocationName(event.target.value)} required pattern=".*\S.*" title="请输入地点名" /></label>
+        <LocationPicker name="location_name" value={locationName} onChange={setLocationName}
+          required pattern=".*\S.*" title="请输入地点名" />
       </div>
       <label>所属出行
         <select value={tripId} onChange={(event) => setTripId(event.target.value)}>

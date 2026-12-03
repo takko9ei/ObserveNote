@@ -10,7 +10,7 @@ from starlette.staticfiles import StaticFiles
 from .db import Base, engine
 from .models import Species
 from .photo_storage import UPLOAD_DIR
-from .routers import data_transfer, lifelist, observations, photos, species, stats, trips
+from .routers import data_transfer, lifelist, locations, observations, photos, species, stats, trips
 from .seed import import_species
 
 DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -45,6 +45,7 @@ def create_app(database_engine=engine, dist_dir=DIST_DIR, upload_dir=UPLOAD_DIR)
     app.include_router(photos.router, prefix="/api")
     app.mount("/uploads", StaticFiles(directory=upload_dir, check_dir=False), name="uploads")
     app.include_router(observations.router, prefix="/api")
+    app.include_router(locations.router, prefix="/api")
     app.include_router(species.router, prefix="/api")
     app.include_router(trips.router, prefix="/api")
     app.include_router(lifelist.router, prefix="/api")

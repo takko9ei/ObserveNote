@@ -56,16 +56,16 @@ test('creates and selects a custom species after an empty search', async () => {
     group: 'insect', name_zh: '测试蝶', name_en: 'Test butterfly',
     scientific_name: 'Papilio exemplaris', name_ja: null, notes: null,
   }
-  const fetch = vi.fn().mockResolvedValueOnce(json({ items: [], total: 0, page_size: 100 }))
-    .mockResolvedValueOnce(json([]))
-    .mockResolvedValueOnce(json({ ...custom, id: 252, is_custom: true }))
-    .mockResolvedValueOnce(json([]))
-    .mockResolvedValueOnce(json({ id: 4 }))
-    .mockResolvedValueOnce(json({
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/trips?')) return json({ items: [], total: 0, page_size: 100 })
+    if (url === '/api/species') return json({ ...custom, id: 252, is_custom: true })
+    if (url === '/api/observations' && init?.method === 'POST') return json({ id: 4 })
+    if (url === '/api/observations/4') return json({
       id: 4, species: { ...custom, id: 252 }, species_id: 252,
       observed_at: '2026-12-03T00:00:00Z', location_name: '上野公园', count: 1,
-    }))
-    .mockResolvedValueOnce(json([]))
+    })
+    return json([])
+  })
   vi.stubGlobal('fetch', fetch)
   renderPage('/observations/new')
 
@@ -87,7 +87,7 @@ test('creates and selects a custom species after an empty search', async () => {
   fireEvent.click(screen.getByRole('button', { name: '保存观察' }))
   expect(await screen.findByRole('heading', { name: '观察详情' })).toBeTruthy()
   const saved = fetch.mock.calls.find(([url]) => url === '/api/observations')
-  expect(JSON.parse(saved?.[1].body)).toMatchObject({ species_id: 252, latitude: null, longitude: null })
+  expect(JSON.parse(saved?.[1]?.body as string)).toMatchObject({ species_id: 252, latitude: null, longitude: null })
 })
 
 test('filters the species list and opens a species with its observations and dates', async () => {
@@ -125,7 +125,7 @@ test('combines all observation filters and preserves them through pagination', a
 
   fireEvent.change(screen.getByLabelText('地点名'), { target: { value: 'Ueno' } })
   expect(screen.getByRole<HTMLInputElement>('searchbox', { name: '关键词' }).value).toBe('sparrow')
-  await waitFor(() => expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=sparrow&page=1&location=Ueno', undefined))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/observations?q=sparrow&page=1&location=Ueno', undefined))
   fireEvent.change(screen.getByLabelText('关键词'), { target: { value: 'bird' } })
   fireEvent.change(screen.getByLabelText('类群'), { target: { value: 'bird' } })
   fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-06-01' } })
@@ -160,10 +160,14 @@ const duplicate = {
   id: 4, observed_at: '2026-12-02T23:30:00Z', location_name: '上野公园', count: 3,
 }
 
-function mockDuplicateCheck(matches: typeof duplicate[]) {
+function mockDuplicateCheck(
+  matches: typeof duplicate[],
+  locations = (_keyword: string) => json([]),
+) {
   const observation = { ...duplicate, species: sparrow, species_id: sparrow.id }
   const lookup = vi.fn((_params: URLSearchParams) => json(matches))
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/locations?')) return locations(new URLSearchParams(url.split('?')[1]).get('q') ?? '')
     if (url.startsWith('/api/observations/duplicates?')) return lookup(new URLSearchParams(url.split('?')[1]))
     if (url.startsWith('/api/species?')) return json([sparrow])
     if (url.startsWith('/api/trips?')) return json({ items: [], total: 0, page_size: 100 })
@@ -229,4 +233,52 @@ test('excludes the current observation from the edit form check', async () => {
   expect(params.get('observation_id')).toBe('4')
   expect(params.get('observed_at')).toBe('2026-12-03T00:00:00+09:00')
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('selects a common location on the observation list and updates the filter', async () => {
+  const locations = vi.fn(() => json([{ location_name: '上野公园', observation_count: 2 }]))
+  const { fetch } = mockDuplicateCheck([], locations)
+  renderPage('/observations?page=2')
+
+  const place = screen.getByRole<HTMLInputElement>('searchbox', { name: '地点名' })
+  fireEvent.focus(place)
+  const candidate = await screen.findByRole('button', { name: '上野公园' })
+  expect(locations).toHaveBeenCalledWith('')
+  fireEvent.click(candidate)
+  expect(place.value).toBe('上野公园')
+  expect(screen.queryByRole('list', { name: '候选地点' })).toBeNull()
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    '/api/observations?' + new URLSearchParams({ q: '', page: '1', location: '上野公园' }), undefined,
+  ))
+})
+
+test('searches for a location in the edit form and saves the selection', async () => {
+  const locations = vi.fn(() => json([{ location_name: '代代木公园', observation_count: 1 }]))
+  const { fetch } = mockDuplicateCheck([], locations)
+  renderPage('/observations/4/edit')
+
+  const place = await screen.findByLabelText<HTMLInputElement>('地点名')
+  fireEvent.change(place, { target: { value: '代代木' } })
+  fireEvent.click(await screen.findByRole('button', { name: '代代木公园' }))
+  expect(locations).toHaveBeenCalledWith('代代木')
+  expect(place.value).toBe('代代木公园')
+  fireEvent.click(screen.getByRole('button', { name: '保存观察' }))
+  await screen.findByRole('heading', { name: '观察详情' })
+  const saved = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+  expect(JSON.parse(saved?.[1]?.body as string)).toMatchObject({ location_name: '代代木公园' })
+})
+
+test('saves a new location even when the library returns no candidates', async () => {
+  const locations = vi.fn(() => json([]))
+  const { fetch } = mockDuplicateCheck([], locations)
+  renderPage('/observations/new')
+  await selectSparrow()
+
+  fireEvent.change(screen.getByLabelText('地点名'), { target: { value: '新地点' } })
+  await waitFor(() => expect(locations).toHaveBeenCalledWith('新地点'))
+  expect(screen.queryByRole('list', { name: '候选地点' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '保存观察' }))
+  await screen.findByRole('heading', { name: '观察详情' })
+  const saved = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
+  expect(JSON.parse(saved?.[1]?.body as string)).toMatchObject({ location_name: '新地点' })
 })

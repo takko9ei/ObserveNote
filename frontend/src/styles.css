@@ -78,7 +78,8 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 
 .species-picker { max-width: 40rem; margin-bottom: 1rem; position: relative; }
 .species-picker > .names { margin: .35rem 0 0; }
-.species-suggestions {
+.location-picker { position: relative; min-width: 0; }
+.picker-suggestions {
   position: absolute;
   z-index: 1;
   inset: 100% 0 auto;
@@ -89,16 +90,17 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
   border-radius: .4rem;
   box-shadow: 0 .25rem .6rem #202b2320;
 }
-.species-suggestions ul { list-style: none; margin: 0; padding: .3rem; }
-.species-suggestions > p, .species-suggestions > div { margin: .65rem; }
-.species-suggestions li button {
+.picker-suggestions ul { list-style: none; margin: 0; padding: .3rem; }
+.picker-suggestions > p, .picker-suggestions > div { margin: .65rem; }
+.picker-suggestions li button {
   width: 100%;
   text-align: start;
+  overflow-wrap: anywhere;
   color: inherit;
   background: transparent;
   border-color: transparent;
 }
-.species-suggestions li button:hover, .species-suggestions li button:focus-visible {
+.picker-suggestions li button:hover, .picker-suggestions li button:focus-visible {
   background: #eef2e9;
 }
 .custom-species { margin-top: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: .4rem; }

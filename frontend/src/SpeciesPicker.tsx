@@ -65,7 +65,7 @@ export default function SpeciesPicker({ selected, onSelect }: Props) {
         }} />
     </label>
     {selected && <p className="names">{selected.name_en} · <i>{selected.scientific_name}</i></p>}
-    {open && keyword && !selected && !creating && <div className="species-suggestions">
+    {open && keyword && !selected && !creating && <div className="picker-suggestions">
       {error ? <p role="alert">{error}</p> : !candidates ? <p role="status">搜索中…</p>
         : candidates.length ? <ul aria-label="候选物种">
           {candidates.map((species) => <li key={species.id}>

@@ -53,6 +53,8 @@ export interface Observation extends ObservationInput {
   species: SpeciesSummary & Pick<Species, 'group'>
 }
 
+export type LocationSuggestion = { location_name: string; observation_count: number }
+
 export type ObservationSummary = Pick<Observation, 'id' | 'observed_at' | 'location_name' | 'count'>
 
 export interface TripInput {
@@ -89,7 +91,7 @@ export interface DashboardStats {
   monthly: { month: string; observation_count: number }[]
   groups: { group: string; observation_count: number; species_count: number }[]
   top_species: (Observation['species'] & { observation_count: number })[]
-  top_locations: { location_name: string; observation_count: number }[]
+  top_locations: LocationSuggestion[]
   recent: TripDetail['observations']
 }
 
@@ -147,6 +149,8 @@ export const api = {
     body: JSON.stringify({ caption }),
   }),
   deletePhoto: (id: number) => request<void>(`/photos/${id}`, { method: 'DELETE' }),
+  locations: (q: string, signal?: AbortSignal) =>
+    request<LocationSuggestion[]>('/locations?' + new URLSearchParams({ q }), { signal }),
   stats: () => request<DashboardStats>('/stats'),
   trips: listTrips,
   async allTrips() {

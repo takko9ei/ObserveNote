@@ -1,4 +1,5 @@
 import csv
+from datetime import datetime
 from shutil import copytree
 from collections import Counter
 from io import BytesIO, StringIO
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db import make_engine
 from app.main import create_app
-from app.models import Species
+from app.models import Observation, Species
 from app.seed import import_species
 
 
@@ -684,3 +685,43 @@ def test_observation_duplicate_check_excludes_edited_record(client, observation_
 
     other = client.post("/api/observations", json=observation_data).json()
     assert [item["id"] for item in client.get(url, params=params).json()] == [other["id"]]
+
+
+def test_locations_empty(client):
+    response = client.get("/api/locations")
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_locations_group_trimmed_names_and_rank_by_count_then_recency(client, engine, observation_data):
+    with Session(engine) as db:
+        db.add_all([
+            Observation(
+                species_id=observation_data["species_id"],
+                observed_at=datetime(2026, 12, day),
+                location_name=name,
+                count=15,
+            )
+            for name, day in [
+                ("上野公园", 1), (" \t上野公园\u3000", 2), ("代代木公园", 3), ("庭院", 4),
+                ("\t ", 5),
+            ]
+        ])
+        db.commit()
+    expected = [
+        {"location_name": "上野公园", "observation_count": 2},
+        {"location_name": "庭院", "observation_count": 1},
+        {"location_name": "代代木公园", "observation_count": 1},
+    ]
+    assert client.get("/api/locations").json() == expected
+    assert client.get("/api/locations", params={"limit": 1}).json() == expected[:1]
+
+
+def test_locations_matches_literal_substrings(client, observation_data):
+    for name in ["Ueno Park", "上野公园", "观景台 100%"]:
+        assert client.post("/api/observations", json={**observation_data, "location_name": name}).status_code == 201
+
+    for keyword, name in [(" eno ", "Ueno Park"), ("野公", "上野公园"), ("%", "观景台 100%")]:
+        response = client.get("/api/locations", params={"q": keyword})
+        assert response.status_code == 200
+        assert response.json() == [{"location_name": name, "observation_count": 1}]
