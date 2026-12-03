@@ -50,7 +50,7 @@ export interface ObservationInput {
 
 export interface Observation extends ObservationInput {
   id: number
-  species: SpeciesSummary
+  species: SpeciesSummary & Pick<Species, 'group'>
 }
 
 interface ObservationPage {
@@ -70,8 +70,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  observations: (q: string, page: number) =>
-    request<ObservationPage>('/observations?' + new URLSearchParams({ q, page: String(page) })),
+  observations: (q: string, page: number, location = '') => {
+    const params = new URLSearchParams({ q, page: String(page) })
+    if (location) params.set('location', location)
+    return request<ObservationPage>('/observations?' + params)
+  },
+  async mapObservations(signal: AbortSignal) {
+    const items: Observation[] = []
+    for (let page = 1; ; page++) {
+      const params = new URLSearchParams({ page: String(page), page_size: '100' })
+      const result = await request<ObservationPage>('/observations?' + params, { signal })
+      items.push(...result.items)
+      if (!result.items.length || page * result.page_size >= result.total) return items
+    }
+  },
   observation: (id: string) => request<Observation>('/observations/' + id),
   save: (data: ObservationInput, id?: string) =>
     request<Observation>(id ? '/observations/' + id : '/observations', {

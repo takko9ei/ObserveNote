@@ -45,6 +45,7 @@ def test_observation_crud(client, observation_data):
     url = f"/api/observations/{created['id']}"
     assert created["observed_at"] == "2026-12-02T23:30:00Z"
     assert created["species"]["name_zh"] == "麻雀"
+    assert created["species"]["group"] == "bird"
     assert created["species"]["scientific_name"] == "Passer montanus"
     assert client.get(url).json() == created
     assert client.get("/api/observations").json()["items"] == [created]
@@ -81,6 +82,25 @@ def test_observation_filter_and_pagination(client, observation_data):
     assert filtered["total"] == 1
     assert client.get("/api/observations", params={"q": "MONTANUS"}).json()["total"] == 2
     assert client.get("/api/observations", params={"q": "%"}).json()["total"] == 0
+
+
+def test_location_filter_only_matches_location_and_combines_before_pagination(client, observation_data):
+    matching = client.post("/api/observations", json={
+        **observation_data, "location_name": "Ueno Park",
+    }).json()
+    client.post("/api/observations", json={
+        **observation_data, "location_name": "Another Park", "notes": "Ueno",
+    })
+    client.post("/api/observations", json={
+        **observation_data, "location_name": "Ueno Station",
+        "species_id": client.get("/api/species", params={"q": "苍鹭"}).json()[0]["id"],
+    })
+
+    url = "/api/observations"
+    assert client.get(url, params={"location": " uen "}).json()["total"] == 2
+    result = client.get(url, params={"location": "uen", "q": "Passer", "page_size": 1}).json()
+    assert result == {"items": [matching], "total": 1, "page": 1, "page_size": 1}
+    assert client.get(url, params={"location": "%"}).json()["total"] == 0
 
 
 @pytest.mark.parametrize("invalid", [
@@ -122,7 +142,7 @@ def test_seed_is_idempotent(client, engine):
 def test_serves_built_frontend_without_masking_api_errors(engine, tmp_path):
     (tmp_path / "index.html").write_text("<main>ObserveNote</main>", encoding="utf-8")
     with TestClient(create_app(engine, tmp_path)) as client:
-        for path in ("/", "/observations/1/edit", "/species/1"):
+        for path in ("/", "/observations/1/edit", "/species/1", "/map"):
             response = client.get(path, headers={"Accept": "text/html"})
             assert response.status_code == 200
             assert "ObserveNote" in response.text

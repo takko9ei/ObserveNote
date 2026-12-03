@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import joinedload
 
 from ..db import Database
 from ..models import Observation, Species, Trip
@@ -31,6 +32,7 @@ def list_observations(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     q: str = "",
+    location: str = "",
 ):
     statement = select(Observation)
     if query := q.strip():
@@ -41,8 +43,12 @@ def list_observations(
                 Observation.notes.icontains(query, autoescape=True),
             )
         )
+    if location_query := location.strip():
+        statement = statement.where(Observation.location_name.icontains(location_query, autoescape=True))
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
-    ordered = statement.order_by(Observation.observed_at.desc(), Observation.id.desc())
+    ordered = statement.options(joinedload(Observation.species)).order_by(
+        Observation.observed_at.desc(), Observation.id.desc()
+    )
     items = db.scalars(ordered.offset((page - 1) * page_size).limit(page_size)).all()
     return ObservationPage(items=items, total=total, page=page, page_size=page_size)
 

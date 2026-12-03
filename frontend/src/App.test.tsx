@@ -83,7 +83,7 @@ test('creates and selects a custom species after an empty search', async () => {
   fireEvent.click(screen.getByRole('button', { name: '保存观察' }))
   expect(await screen.findByRole('heading', { name: '观察详情' })).toBeTruthy()
   const saved = fetch.mock.calls.find(([url]) => url === '/api/observations')
-  expect(JSON.parse(saved?.[1].body).species_id).toBe(252)
+  expect(JSON.parse(saved?.[1].body)).toMatchObject({ species_id: 252, latitude: null, longitude: null })
 })
 
 test('filters the species list and opens a species with its observations and dates', async () => {
@@ -112,4 +112,19 @@ test('filters the species list and opens a species with its observations and dat
   expect(screen.getByText('最近日期').nextElementSibling?.querySelector('time')?.dateTime).toBe(last)
   expect(screen.getByRole('link', { name: /代代木公园.*5 个/ }).getAttribute('href')).toBe('/observations/3')
   expect(screen.getByRole('link', { name: /上野公园.*3 个/ }).getAttribute('href')).toBe('/observations/2')
+})
+
+test('combines location and keyword filters and preserves both through pagination', async () => {
+  const fetch = vi.fn().mockResolvedValue(json({ items: [], total: 40, page: 1, page_size: 20 }))
+  vi.stubGlobal('fetch', fetch)
+  renderPage('/?q=sparrow&page=2')
+
+  fireEvent.change(screen.getByLabelText('地点名'), { target: { value: 'Ueno' } })
+  expect(screen.getByRole<HTMLInputElement>('searchbox', { name: '关键词' }).value).toBe('sparrow')
+  expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=sparrow&page=1&location=Ueno', undefined)
+  fireEvent.change(screen.getByLabelText('关键词'), { target: { value: 'bird' } })
+  const next = await screen.findByRole('link', { name: '下一页' })
+  expect(next.getAttribute('href')).toBe('/?q=bird&location=Ueno&page=2')
+  fireEvent.click(next)
+  expect(fetch).toHaveBeenLastCalledWith('/api/observations?q=bird&page=2&location=Ueno', undefined)
 })

@@ -13,10 +13,10 @@ class SpeciesSummary(BaseModel):
     name_zh: str
     name_en: str
     scientific_name: str
+    group: str
 
 
 class SpeciesRead(SpeciesSummary):
-    group: str
     name_ja: str | None
     notes: str | None
     is_custom: bool

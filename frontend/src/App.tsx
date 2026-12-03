@@ -2,6 +2,8 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, speciesGroups, type Observation, type SpeciesSummary } from './api'
 import SpeciesPicker from './SpeciesPicker'
+import CoordinatePicker from './CoordinatePicker'
+import { ObservationMap, useMapObservations } from './ObservationMap'
 
 function useRequest<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>()
@@ -32,26 +34,40 @@ const formatDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeS
 function ObservationList() {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
+  const location = params.get('location') ?? ''
+  function updateFilter(name: string, value: string) {
+    const next = new URLSearchParams(params)
+    next.delete('page')
+    if (value) next.set(name, value)
+    else next.delete(name)
+    setParams(next, { replace: true })
+  }
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   return (
     <>
       <div className="heading"><h1>观察记录</h1><Link className="button" to="/observations/new">新建观察</Link></div>
-      <label className="search">关键词
-        <input type="search" value={q} placeholder="搜索物种、地点或备注"
-          onChange={(event) => setParams(event.target.value ? { q: event.target.value } : {}, { replace: true })} />
-      </label>
-      <ObservationResults key={JSON.stringify([q, page])} q={q} page={page} />
+      <div className="fields">
+        <label>关键词
+          <input type="search" value={q} placeholder="搜索物种、地点或备注"
+            onChange={(event) => updateFilter('q', event.target.value)} />
+        </label>
+        <label>地点名
+          <input type="search" value={location} placeholder="按地点名筛选"
+            onChange={(event) => updateFilter('location', event.target.value)} />
+        </label>
+      </div>
+      <ObservationResults key={JSON.stringify([q, location, page])} q={q} location={location} page={page} />
     </>
   )
 }
 
-function ObservationResults({ q, page }: { q: string; page: number }) {
-  const [request] = useState(() => () => api.observations(q, page))
+function ObservationResults({ q, location, page }: { q: string; location: string; page: number }) {
+  const [request] = useState(() => () => api.observations(q, page, location))
   const { data, error } = useRequest(request)
   if (!data) return <Status error={error} />
   const pages = Math.max(1, Math.ceil(data.total / data.page_size))
-  const pageUrl = (number: number) => '?' + new URLSearchParams({ q, page: String(number) })
+  const pageUrl = (number: number) => '?' + new URLSearchParams({ q, location, page: String(number) })
   return (
     <>
       {data.items.length ? <ul className="records">
@@ -60,7 +76,7 @@ function ObservationResults({ q, page }: { q: string; page: number }) {
           <span className="metadata"><time dateTime={item.observed_at}>{formatDate.format(new Date(item.observed_at))}</time>
             <span>{item.location_name}</span><span>{item.count} 个</span></span>
         </Link></li>)}
-      </ul> : <p>{q.trim() ? '没有符合关键词的观察。' : '这里还没有观察记录。'}</p>}
+      </ul> : <p>{(q.trim() || location.trim()) ? '没有符合筛选条件的观察。' : '这里还没有观察记录。'}</p>}
       {(pages > 1 || page > 1) && <nav className="pagination" aria-label="观察分页">
         {page > 1 && <Link to={pageUrl(Math.min(page - 1, pages))}>上一页</Link>}
         <span>第 {page} 页，共 {pages} 页</span>
@@ -228,9 +244,8 @@ function ObservationForm({ observation }: { observation?: Observation }) {
       <div className="fields">
         <label>日期时间<input name="observed_at" type="datetime-local" step="0.001" defaultValue={initialTime} required /></label>
         <label>地点名<input name="location_name" defaultValue={observation?.location_name} required /></label>
-        <label>纬度<input name="latitude" type="number" step="any" min="-90" max="90" defaultValue={observation?.latitude ?? ''} /></label>
-        <label>经度<input name="longitude" type="number" step="any" min="-180" max="180" defaultValue={observation?.longitude ?? ''} /></label>
       </div>
+      <CoordinatePicker latitude={observation?.latitude} longitude={observation?.longitude} />
       <label>数量<input name="count" type="number" min="1" step="1" defaultValue={observation?.count ?? 1} required /></label>
       <label>备注<textarea name="notes" rows={4} defaultValue={observation?.notes ?? ''} /></label>
       {failure && <p role="alert">{failure}</p>}
@@ -250,16 +265,25 @@ function ObservationRoute({ edit = false }: { edit?: boolean }) {
   return edit ? <EditObservation key={id} id={id} /> : <ObservationDetail key={id} id={id} />
 }
 
+function MapPage() {
+  const { data, error } = useMapObservations()
+  return <>
+    <h1>地图</h1>
+    {data ? <ObservationMap observations={data} /> : <Status error={error} />}
+  </>
+}
+
 export default function App() {
   const location = useLocation()
   return <>
     <header><div className="topbar">
       <Link className="brand" to="/">ObserveNote</Link>
-      <nav aria-label="主导航"><NavLink to="/" className={({ isActive }) => isActive || location.pathname.startsWith('/observations/') ? 'active' : undefined}>观察</NavLink><NavLink to="/species">物种</NavLink></nav>
+      <nav aria-label="主导航"><NavLink to="/" className={({ isActive }) => isActive || location.pathname.startsWith('/observations/') ? 'active' : undefined}>观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink></nav>
     </div></header>
     <main>
       <Routes>
         <Route path="/" element={<ObservationList />} />
+        <Route path="/map" element={<MapPage />} />
         <Route path="/species" element={<SpeciesList />} />
         <Route path="/species/:id" element={<SpeciesDetail />} />
         <Route path="/observations/new" element={<ObservationForm />} />

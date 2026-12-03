@@ -103,3 +103,40 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 }
 .custom-species { margin-top: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: .4rem; }
 .custom-species h2 { margin: 0; font-size: 1.15rem; }
+
+.leaflet-map {
+  isolation: isolate;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: #e8eee6;
+}
+.overview-map { height: clamp(20rem, 62vh, 36rem); }
+.picker-map { height: 16rem; cursor: crosshair; }
+.picker-map.leaflet-dragging, .leaflet-dragging .picker-map { cursor: grabbing; }
+.map-help { margin: .65rem 0 .4rem; color: var(--muted); font-size: .925rem; }
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  list-style: none;
+  padding: 0;
+}
+.map-legend li { display: flex; align-items: center; gap: .4rem; }
+.map-point {
+  display: inline-block;
+  width: .9rem;
+  height: .9rem;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--point-color, #535b65);
+  box-shadow: 0 0 0 1px #202b2399;
+}
+.map-point--bird { --point-color: #2465ad; }
+.map-point--insect { --point-color: #bd590c; }
+.map-point--mammal { --point-color: #823faa; }
+.map-point--herptile { --point-color: #00827f; }
+.map-point--plant { --point-color: #56821d; }
+.map-point--fungus { --point-color: #ad355b; }
+.map-point--selected { --point-color: var(--green); }
+.map-popup { overflow-wrap: anywhere; }
+.map-popup > div + div { border-top: 1px solid var(--line); margin-top: .4rem; padding-top: .4rem; }
