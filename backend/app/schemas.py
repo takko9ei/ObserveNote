@@ -161,6 +161,24 @@ class DashboardStats(BaseModel):
     recent: list[TripObservation]
 
 
+class NewSpecies(SpeciesSummary):
+    first_observed_date: Date
+
+
+class YearReport(BaseModel):
+    year: int
+    total_observations: int
+    species_count: int
+    location_count: int
+    monthly: list[MonthlyStats]
+    groups: list[GroupStats]
+    top_species: list[RankedSpecies]
+    top_locations: list[RankedLocation]
+    new_species: list[NewSpecies]
+    first_observation_date: Date | None
+    last_observation_date: Date | None
+
+
 class PhotoCaption(BaseModel):
     caption: str | None
 

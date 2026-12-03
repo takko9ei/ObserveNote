@@ -1,45 +1,11 @@
 import { Link } from 'react-router-dom'
-import { api, speciesGroups, type DashboardStats } from './api'
+import { api } from './api'
+import { GroupChart, MonthlyChart, Rankings } from './StatsViews'
 import { Names, Status, useRequest } from './recordView'
 
 const tokyoDate = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo',
 })
-
-function MonthlyChart({ months }: { months: DashboardStats['monthly'] }) {
-  const maximum = Math.max(...months.map((entry) => entry.observation_count))
-  if (maximum <= 0) return <p>近 12 个月没有观察记录。</p>
-
-  return <ol className="monthly-chart" aria-label="近 12 个月观察次数柱状图">
-    {months.map(({ month, observation_count }) => {
-      const height = observation_count / maximum * 80
-      return <li key={month} aria-label={`${month}：${observation_count} 次`}>
-        <span>{observation_count}</span>
-        <svg viewBox="0 0 28 80" aria-hidden="true">
-          <rect x="3" y={80 - height} width="22" height={height} rx="2" />
-        </svg>
-        <time dateTime={month}>{Number(month.slice(5))}月</time>
-      </li>
-    })}
-  </ol>
-}
-
-function GroupChart({ groups }: { groups: DashboardStats['groups'] }) {
-  if (!groups.length) return <p>暂无类群分布。</p>
-  const maximum = Math.max(...groups.map((entry) => entry.observation_count))
-  return <ul className="group-chart">
-    {groups.map(({ group, observation_count, species_count }) => <li key={group}>
-      <div>
-        <strong>{speciesGroups[group as keyof typeof speciesGroups] ?? group}</strong>
-        <span>{observation_count} 次观察 · {species_count} 种</span>
-      </div>
-      <svg width="100%" height="10" aria-hidden="true">
-        <rect width="100%" height="10" rx="3" className="group-track" />
-        <rect width={`${observation_count / maximum * 100}%`} height="10" rx="3" />
-      </svg>
-    </li>)}
-  </ul>
-}
 
 export default function Dashboard() {
   const { data, error } = useRequest(api.stats)
@@ -70,26 +36,7 @@ export default function Dashboard() {
         <h2 id="group-title">类群分布</h2>
         <GroupChart groups={data.groups} />
       </section>
-      <div className="dashboard-rankings">
-        <section aria-labelledby="species-ranking-title">
-          <h2 id="species-ranking-title">物种排行</h2>
-          {data.top_species.length ? <ol className="ranking">
-            {data.top_species.map((species) => <li key={species.id}>
-              <Link to={`/species/${species.id}`}><Names species={species} /></Link>
-              <span>{species.observation_count} 次</span>
-            </li>)}
-          </ol> : <p>暂无物种排行。</p>}
-        </section>
-        <section aria-labelledby="location-ranking-title">
-          <h2 id="location-ranking-title">地点排行</h2>
-          {data.top_locations.length ? <ol className="ranking">
-            {data.top_locations.map(({ location_name, observation_count }) => <li key={location_name}>
-              <Link to={'/observations?' + new URLSearchParams({ location: location_name })}>{location_name}</Link>
-              <span>{observation_count} 次</span>
-            </li>)}
-          </ol> : <p>暂无地点排行。</p>}
-        </section>
-      </div>
+      <Rankings top_species={data.top_species} top_locations={data.top_locations} />
       <section aria-labelledby="recent-title">
         <h2 id="recent-title">最近观察</h2>
         {data.recent.length ? <ul className="records">

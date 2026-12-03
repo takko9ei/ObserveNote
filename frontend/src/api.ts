@@ -95,6 +95,15 @@ export interface DashboardStats {
   recent: TripDetail['observations']
 }
 
+export interface YearReport extends Pick<DashboardStats,
+  'total_observations' | 'species_count' | 'location_count' | 'monthly' | 'groups' | 'top_species' | 'top_locations'
+> {
+  year: number
+  new_species: (SpeciesSummary & { first_observed_date: string })[]
+  first_observation_date: string | null
+  last_observation_date: string | null
+}
+
 export interface Photo {
   id: number
   observation_id: number
@@ -152,6 +161,8 @@ export const api = {
   locations: (q: string, signal?: AbortSignal) =>
     request<LocationSuggestion[]>('/locations?' + new URLSearchParams({ q }), { signal }),
   stats: () => request<DashboardStats>('/stats'),
+  reportYears: () => request<number[]>('/reports/years'),
+  yearReport: (year: number) => request<YearReport>(`/reports/year?year=${year}`),
   trips: listTrips,
   async allTrips() {
     const items: TripListItem[] = []

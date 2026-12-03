@@ -725,3 +725,93 @@ def test_locations_matches_literal_substrings(client, observation_data):
         response = client.get("/api/locations", params={"q": keyword})
         assert response.status_code == 200
         assert response.json() == [{"location_name": name, "observation_count": 1}]
+
+
+def test_year_report_counts_and_rankings(client, observation_data, stats_clock):
+    bird = observation_data["species_id"]
+    insects = [row["id"] for row in client.get("/api/species", params={"group": "insect"}).json()]
+    rows = [
+        (bird, "2024-12-10", "往年地点"),
+        (bird, "2026-02-01", "公园"),
+        (bird, "2026-05-20", "公园"),
+        *((species_id, "2026-02-10", f"地点 {index:02d}") for index, species_id in enumerate(insects)),
+        (insects[0], "2027-01-01", "来年地点"),
+    ]
+    for species_id, date, location in rows:
+        assert client.post("/api/observations", json={
+            **observation_data, "species_id": species_id, "location_name": location,
+            "observed_at": f"{date}T08:00:00+09:00",
+        }).status_code == 201
+
+    response = client.get("/api/reports/year")
+    assert response.status_code == 200
+    report = response.json()
+    assert report["year"] == 2026
+    assert report["total_observations"] == 13
+    assert report["species_count"] == 11
+    assert report["location_count"] == 12
+    assert [row["observation_count"] for row in report["monthly"]] == [0, 12, 0, 0, 1, *([0] * 7)]
+    assert report["groups"] == [
+        {"group": "insect", "observation_count": 11, "species_count": 11},
+        {"group": "bird", "observation_count": 2, "species_count": 1},
+    ]
+    assert [(row["id"], row["observation_count"]) for row in report["top_species"]] == [
+        (bird, 2), *((species_id, 1) for species_id in sorted(insects)[:9]),
+    ]
+    assert report["top_locations"] == [
+        {"location_name": "公园", "observation_count": 2},
+        *({"location_name": f"地点 {index:02d}", "observation_count": 1} for index in range(9)),
+    ]
+    assert [(row["id"], row["first_observed_date"]) for row in report["new_species"]] == [
+        (species_id, "2026-02-10") for species_id in sorted(insects)
+    ]
+    assert report["first_observation_date"] == "2026-02-01"
+    assert report["last_observation_date"] == "2026-05-20"
+    assert client.get("/api/reports/years").json() == [2027, 2026, 2024]
+
+
+def test_year_report_empty(client, stats_clock):
+    response = client.get("/api/reports/year", params={"year": 2024})
+    assert response.status_code == 200
+    assert response.json() == {
+        "year": 2024,
+        "total_observations": 0,
+        "species_count": 0,
+        "location_count": 0,
+        "monthly": [{"month": f"2024-{month:02d}", "observation_count": 0} for month in range(1, 13)],
+        "groups": [],
+        "top_species": [],
+        "top_locations": [],
+        "new_species": [],
+        "first_observation_date": None,
+        "last_observation_date": None,
+    }
+    assert client.get("/api/reports/years").json() == [2026]
+
+
+@pytest.mark.parametrize("year", ["1999", "2101", "abc", "2026.5", ""])
+def test_year_report_invalid_year(client, year):
+    assert client.get("/api/reports/year", params={"year": year}).status_code == 422
+
+
+def test_year_report_tokyo_boundary(client, observation_data, stats_clock):
+    insect = client.get("/api/species", params={"group": "insect"}).json()[0]["id"]
+    for species_id, timestamp in [
+        (observation_data["species_id"], "2024-12-31T14:59:59.999999Z"),
+        (insect, "2024-12-31T15:00:00Z"),
+        (insect, "2024-12-31T23:00:00Z"),
+        (insect, "2025-01-01T08:00:00+09:00"),
+    ]:
+        assert client.post("/api/observations", json={
+            **observation_data, "species_id": species_id, "observed_at": timestamp,
+        }).status_code == 201
+
+    previous = client.get("/api/reports/year?year=2024").json()
+    current = client.get("/api/reports/year?year=2025").json()
+    assert previous["total_observations"] == previous["monthly"][-1]["observation_count"] == 1
+    assert previous["last_observation_date"] == "2024-12-31"
+    assert current["total_observations"] == current["monthly"][0]["observation_count"] == 3
+    assert current["first_observation_date"] == current["last_observation_date"] == "2025-01-01"
+    assert current["species_count"] == 1
+    assert current["new_species"][0]["first_observed_date"] == "2025-01-01"
+    assert client.get("/api/reports/years").json() == [2026, 2025, 2024]

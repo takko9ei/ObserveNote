@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, usePa
 import { api, speciesGroups, type Observation, type ObservationSummary, type SpeciesSummary } from './api'
 import ThemeSelect from './ThemeSelect'
 import Dashboard from './Dashboard'
+import YearReport from './YearReport'
 import DataPage from './DataPage'
 import { PhotoGallery, PhotoWall } from './PhotoPages'
 import LocationPicker from './LocationPicker'
@@ -399,7 +400,7 @@ export default function App() {
       <ThemeSelect />
       <nav aria-label="主导航"><NavLink to="/" end>统计</NavLink><NavLink to="/observations">观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
         <NavLink to="/photos">照片</NavLink><NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
-        <NavLink to="/data">数据</NavLink>
+        <NavLink to="/data">数据</NavLink><NavLink to="/reports/year">年度报告</NavLink>
       </nav>
     </div></header>
     <main>
@@ -410,6 +411,7 @@ export default function App() {
         <Route path="/map" element={<MapPage />} />
         <Route path="/photos" element={<PhotoWall />} />
         <Route path="/data" element={<DataPage />} />
+        <Route path="/reports/year" element={<YearReport />} />
         <Route path="/species" element={<SpeciesList />} />
         <Route path="/species/:id" element={<SpeciesDetail />} />
         <Route path="/trips" element={<TripList />} />

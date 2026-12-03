@@ -294,7 +294,7 @@ form { max-width: 40rem; display: grid; gap: 1rem; }
 @media (max-width: 37.99rem) {
   .topbar { gap: .25rem; }
   .brand, .topbar nav a { display: grid; place-items: center; min-height: 44px; }
-  .topbar nav { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .topbar nav { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .topbar nav a { padding-inline: .15rem; white-space: nowrap; }
   main { padding-top: 1.25rem; overflow-wrap: anywhere; }
   main > a:first-child, .actions a, .pagination a { display: inline-flex; align-items: center; }
