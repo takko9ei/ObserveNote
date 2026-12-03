@@ -14,6 +14,7 @@ from .models import Species
 from .photo_storage import UPLOAD_DIR
 from .routers import data_transfer, lifelist, locations, observations, photos, reports, species, stats, trips
 from .seed import import_species
+from .snapshots import create_database_snapshot
 
 DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -36,6 +37,10 @@ def create_app(database_engine=engine, dist_dir=DIST_DIR, upload_dir=UPLOAD_DIR)
     async def lifespan(app: FastAPI):
         register_heif_opener()
         (upload_dir / "thumbs").mkdir(parents=True, exist_ok=True)
+        database = database_engine.url.database
+        if database_engine.dialect.name == "sqlite" and database and database != ":memory:":
+            database_path = Path(database)
+            create_database_snapshot(database_path, database_path.parent / "snapshots")
         Base.metadata.create_all(database_engine)
         with Session(database_engine) as db:
             if db.scalar(select(Species.id).limit(1)) is None:
