@@ -864,3 +864,276 @@ def test_year_report_tokyo_boundary(client, observation_data, stats_clock):
     assert current["species_count"] == 1
     assert current["new_species"][0]["first_observed_date"] == "2025-01-01"
     assert client.get("/api/reports/years").json() == [2026, 2025, 2024]
+
+
+@pytest.fixture
+def restore_target(tmp_path):
+    upload_dir = tmp_path / "restored"
+    database = make_engine(f"sqlite:///{tmp_path / 'target.db'}")
+    try:
+        with TestClient(create_app(database, tmp_path, upload_dir)) as target:
+            yield target, upload_dir
+    finally:
+        database.dispose()
+
+
+def import_backup(client, payload, format="json"):
+    name = f"backup.{format}"
+    return client.post(f"/api/import/{name}", files={"file": (name, payload)})
+
+
+@pytest.fixture
+def backup_with_observation(client, observation_data):
+    response = client.post("/api/observations", json=observation_data)
+    assert response.status_code == 201, response.text
+    return client.get("/api/export/backup.json").json()
+
+
+@pytest.fixture
+def photo_backup_zip(client, backup_with_observation):
+    observation_id = backup_with_observation["observations"][0]["id"]
+    response = client.post(
+        f"/api/observations/{observation_id}/photos",
+        files={"files": ("bird.png", image_bytes(), "image/png")},
+    )
+    assert response.status_code == 201, response.text
+    response = client.get("/api/export/backup.zip")
+    assert response.status_code == 200, response.text
+    return response.content
+
+
+@pytest.fixture
+def photo_backup(photo_backup_zip):
+    with ZipFile(BytesIO(photo_backup_zip)) as archive:
+        return json.loads(archive.read("backup.json"))
+
+
+def rewrite_photo_zip(content, backup, *, omit=(), renamed=None):
+    output = BytesIO()
+    renamed = renamed or {}
+    with ZipFile(BytesIO(content)) as source, ZipFile(output, "w") as archive:
+        archive.writestr("backup.json", json.dumps(backup))
+        for name in source.namelist():
+            if name != "backup.json" and name not in omit:
+                archive.writestr(renamed.get(name, name), source.read(name))
+    return output.getvalue()
+
+
+def test_backup_rejects_invalid_json(client):
+    response = import_backup(client, b"not json at all")
+    assert response.status_code == 400, response.text
+    assert "备份格式无效" in response.json()["detail"]
+
+
+def test_backup_ignores_unknown_version_field(backup_with_observation, restore_target):
+    target, _ = restore_target
+    backup = backup_with_observation
+    assert "version" not in backup
+    backup["version"] = 999
+    response = import_backup(target, json.dumps(backup))
+    assert response.status_code == 200, response.text
+    assert response.json()["species"] == {"restored": 0, "duplicates": len(backup["species"])}
+    assert response.json()["observations"] == {"restored": 1, "duplicates": 0}
+
+
+def test_backup_rejects_duplicate_record_ids(client, backup_with_observation):
+    backup = backup_with_observation
+    backup["species"].append(backup["species"][0].copy())
+    response = import_backup(client, json.dumps(backup))
+    assert response.status_code == 400, response.text
+    assert "重复的记录编号" in response.json()["detail"]
+
+
+def test_backup_rejects_observation_referencing_missing_species(client, backup_with_observation):
+    backup = backup_with_observation
+    backup["observations"][0]["species_id"] = max(item["id"] for item in backup["species"]) + 1
+    response = import_backup(client, json.dumps(backup))
+    assert response.status_code == 400, response.text
+    assert "不存在的物种或出行" in response.json()["detail"]
+
+
+def test_backup_rejects_photo_referencing_missing_observation(client, photo_backup):
+    photo_backup["observations"].clear()
+    response = import_backup(client, json.dumps(photo_backup))
+    assert response.status_code == 400, response.text
+    assert "不存在的观察" in response.json()["detail"]
+
+
+def test_backup_rejects_observation_count_overflow(client, backup_with_observation):
+    backup = backup_with_observation
+    backup["observations"][0]["count"] = 2**63
+    response = import_backup(client, json.dumps(backup))
+    assert response.status_code == 400, response.text
+    assert "超出整数范围" in response.json()["detail"]
+
+
+def test_zip_backup_rejects_missing_backup_json(client):
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        archive.writestr("other.txt", "hello")
+    response = import_backup(client, output.getvalue(), "zip")
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "ZIP 备份损坏或缺少 backup.json"
+
+
+def test_zip_backup_rejects_corrupt_bytes(client):
+    response = import_backup(client, b"PK\x03\x04 truncated garbage", "zip")
+    assert response.status_code == 400, response.text
+
+
+def test_zip_backup_rejects_truncated_archive(client, photo_backup_zip):
+    response = import_backup(client, photo_backup_zip[:40], "zip")
+    assert response.status_code == 400, response.text
+
+
+def test_zip_backup_skips_missing_thumbnail_and_removes_partial_file(
+    photo_backup_zip, photo_backup, restore_target,
+):
+    target, upload_dir = restore_target
+    photo = photo_backup["photos"][0]
+    payload = rewrite_photo_zip(photo_backup_zip, photo_backup, omit={f"uploads/{photo['thumb_path']}"})
+    response = import_backup(target, payload, "zip")
+    assert response.status_code == 200, response.text
+    assert response.json()["photos"] == {"restored": 0, "duplicates": 0}
+    assert response.json()["skipped_photos"] == [
+        {"id": photo["id"], "reason": "ZIP 中缺少原图或缩略图"},
+    ]
+    assert not any(path.is_file() for path in upload_dir.rglob("*"))
+
+
+@pytest.mark.parametrize(("format", "reason"), [
+    ("zip", "照片路径无效"),
+    ("json", "原图或缩略图缺失，或路径无效"),
+])
+def test_backup_skips_photo_path_traversal(photo_backup_zip, photo_backup, restore_target, format, reason):
+    target, upload_dir = restore_target
+    photo = photo_backup["photos"][0]
+    renamed = {
+        f"uploads/{photo['file_path']}": "uploads/../evil.jpg",
+        f"uploads/{photo['thumb_path']}": "uploads/../evil.webp",
+    }
+    photo.update(file_path="../evil.jpg", thumb_path="../evil.webp")
+    payload = (
+        rewrite_photo_zip(photo_backup_zip, photo_backup, renamed=renamed)
+        if format == "zip" else json.dumps(photo_backup)
+    )
+    response = import_backup(target, payload, format)
+    assert response.status_code == 200, response.text
+    assert response.json()["skipped_photos"] == [{"id": photo["id"], "reason": reason}]
+    assert not list(upload_dir.parent.rglob("evil.*"))
+
+
+def test_zip_backup_skips_invalid_photo_extension(photo_backup_zip, photo_backup, restore_target):
+    target, _ = restore_target
+    photo = photo_backup["photos"][0]
+    photo["file_path"] = "bird.gif"
+    payload = rewrite_photo_zip(photo_backup_zip, photo_backup)
+    response = import_backup(target, payload, "zip")
+    assert response.status_code == 200, response.text
+    assert response.json()["skipped_photos"] == [
+        {"id": photo["id"], "reason": "照片文件扩展名无效"},
+    ]
+
+
+def test_zip_backup_skips_photo_path_shared_by_different_observations(
+    photo_backup_zip, photo_backup, restore_target,
+):
+    target, _ = restore_target
+    observation = photo_backup["observations"][0]
+    second_observation_id = observation["id"] + 1
+    photo_backup["observations"].append({
+        **observation, "id": second_observation_id, "location_name": "另一处公园",
+    })
+    photo = photo_backup["photos"][0]
+    second_photo_id = photo["id"] + 1
+    photo_backup["photos"].append({
+        **photo, "id": second_photo_id, "observation_id": second_observation_id,
+    })
+    payload = rewrite_photo_zip(photo_backup_zip, photo_backup)
+    response = import_backup(target, payload, "zip")
+    assert response.status_code == 200, response.text
+    assert response.json()["observations"] == {"restored": 2, "duplicates": 0}
+    assert response.json()["photos"] == {"restored": 1, "duplicates": 0}
+    assert response.json()["skipped_photos"] == [
+        {"id": second_photo_id, "reason": "照片文件已关联其他观察"},
+    ]
+
+
+def test_zip_backup_skips_photo_with_identical_original_and_thumbnail_paths(
+    photo_backup_zip, photo_backup, restore_target,
+):
+    target, _ = restore_target
+    photo = photo_backup["photos"][0]
+    photo["thumb_path"] = photo["file_path"]
+    payload = rewrite_photo_zip(photo_backup_zip, photo_backup)
+    response = import_backup(target, payload, "zip")
+    assert response.status_code == 200, response.text
+    assert response.json()["skipped_photos"] == [
+        {"id": photo["id"], "reason": "原图或缩略图路径冲突"},
+    ]
+
+
+@pytest.fixture
+def valid_csv_row():
+    return ["麻雀", "", "Passer montanus", "2026-12-03T03:00:00Z", "公园", "", "", "1", "", "", ""]
+
+
+def test_csv_import_rejects_non_utf8(client):
+    response = client.post("/api/import/observations.csv", files={
+        "file": ("observations.csv", b"\xff\xfe\x00bad", "text/csv"),
+    })
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "CSV 文件必须使用 UTF-8 编码"
+
+
+def test_csv_import_rejects_incorrect_header(client):
+    content = "name_zh,observed_at\n麻雀,2026-12-03\n"
+    response = client.post("/api/import/observations.csv", files={
+        "file": ("observations.csv", content.encode(), "text/csv"),
+    })
+    assert response.status_code == 400, response.text
+    assert "表头" in response.json()["detail"]
+
+
+def test_csv_import_continues_after_malformed_quoted_field(client, valid_csv_row):
+    good = ",".join(valid_csv_row)
+    bad = ",".join(['"麻雀"x', *valid_csv_row[1:]])
+    content = "\n".join([",".join(CSV_HEADER), bad, good]) + "\n"
+    response = client.post("/api/import/observations.csv", files={
+        "file": ("observations.csv", content.encode(), "text/csv"),
+    })
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["imported"] == 1
+    failure, = report["failures"]
+    assert failure["row"] == 2
+    assert "CSV 格式错误" in failure["reason"]
+    assert "',' expected after '\"'" in failure["reason"]
+    assert client.get("/api/observations").json()["total"] == 1
+
+
+def test_csv_import_reports_wrong_column_count(client, valid_csv_row):
+    response = client.post("/api/import/observations.csv", files=csv_upload(valid_csv_row[:-1]))
+    assert response.status_code == 200, response.text
+    assert response.json()["imported"] == 0
+    assert response.json()["failures"] == [{"row": 2, "reason": "列数与表头不一致"}]
+
+
+def test_csv_import_reports_missing_species_names(client, valid_csv_row):
+    row = ["", "", "", *valid_csv_row[3:]]
+    response = client.post("/api/import/observations.csv", files=csv_upload(row))
+    assert response.status_code == 200, response.text
+    assert response.json()["imported"] == 0
+    assert response.json()["failures"] == [
+        {"row": 2, "reason": "name_zh 和 scientific_name 至少填写一项"},
+    ]
+
+
+def test_csv_import_reports_counts_outside_positive_int64_range(client, valid_csv_row):
+    rows = [[*valid_csv_row[:7], count, *valid_csv_row[8:]] for count in ("0", "-1", str(2**63))]
+    response = client.post("/api/import/observations.csv", files=csv_upload(*rows))
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["imported"] == 0
+    assert [failure["row"] for failure in report["failures"]] == [2, 3, 4]
+    assert all("count 必须是" in failure["reason"] for failure in report["failures"])
