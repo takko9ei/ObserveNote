@@ -1,12 +1,15 @@
 import csv
+import json
 from datetime import datetime
 from shutil import copytree
 from collections import Counter
 from io import BytesIO, StringIO
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from pillow_heif import from_pillow
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -546,7 +549,8 @@ def test_csv_import_creates_unknown_species_once(client):
     )
 
 
-def test_backup_round_trip_remaps_ids_and_recovers_photos(client, observation_data, tmp_path):
+@pytest.mark.parametrize("format", ["json", "zip"])
+def test_backup_round_trip_remaps_ids_and_recovers_photos(client, observation_data, tmp_path, format):
     custom = client.post("/api/species", json={
         "name_zh": "测试蝶", "name_en": "Test butterfly", "scientific_name": "Testus alba",
         "group": "insect", "name_ja": "テスト", "notes": "自定义备注",
@@ -570,6 +574,19 @@ def test_backup_round_trip_remaps_ids_and_recovers_photos(client, observation_da
     assert set(photo) == {"id", "observation_id", "file_path", "thumb_path", "caption"}
     assert photo["caption"] == "翅膀"
 
+    if format == "zip":
+        response = client.get("/api/export/backup.zip")
+        assert response.status_code == 200
+        assert response.headers["content-disposition"] == 'attachment; filename="backup.zip"'
+        assert response.headers["content-type"] == "application/zip"
+        with ZipFile(BytesIO(response.content)) as archive:
+            assert set(archive.namelist()) == {
+                "backup.json", f"uploads/{photo['file_path']}", f"uploads/{photo['thumb_path']}",
+            }
+            assert json.loads(archive.read("backup.json")) == backup
+            for path in (photo["file_path"], photo["thumb_path"]):
+                assert archive.read(f"uploads/{path}") == (tmp_path / "uploads" / path).read_bytes()
+
     target_engine = make_engine(f"sqlite:///{tmp_path / 'target.db'}")
     upload_dir = tmp_path / "restored"
     try:
@@ -581,19 +598,22 @@ def test_backup_round_trip_remaps_ids_and_recovers_photos(client, observation_da
             target.post("/api/observations", json=observation_data)
 
             def restore():
-                result = target.post("/api/import/backup.json", files={"file": ("backup.json", response.content)})
+                result = target.post(f"/api/import/backup.{format}", files={"file": (f"backup.{format}", response.content)})
                 assert result.status_code == 200, result.text
                 return result.json()
 
             report = restore()
             assert report["species"] == {"restored": 1, "duplicates": len(backup["species"]) - 1}
             assert report["observations"] == report["trips"] == {"restored": 1, "duplicates": 0}
-            assert report["photos"] == {"restored": 0, "duplicates": 0}
-            assert [item["id"] for item in report["skipped_photos"]] == [photo["id"]]
+            if format == "json":
+                assert report["photos"] == {"restored": 0, "duplicates": 0}
+                assert report["skipped_photos"] == [{
+                    "id": photo["id"], "reason": "原图或缩略图缺失，或路径无效",
+                }]
+                copytree(tmp_path / "uploads", upload_dir, dirs_exist_ok=True)
+                report = restore()
+                assert report["observations"] == report["trips"] == {"restored": 0, "duplicates": 1}
 
-            copytree(tmp_path / "uploads", upload_dir, dirs_exist_ok=True)
-            report = restore()
-            assert report["observations"] == report["trips"] == {"restored": 0, "duplicates": 1}
             assert report["photos"] == {"restored": 1, "duplicates": 0}
             assert report["skipped_photos"] == []
             assert restore()["photos"] == {"restored": 0, "duplicates": 1}
@@ -610,8 +630,37 @@ def test_backup_round_trip_remaps_ids_and_recovers_photos(client, observation_da
                 "species_id": new_species["id"], "trip_id": new_trip["id"],
             }
             assert restored["photos"] == [{**photo, "observation_id": new_observation["id"]}]
+            photos = target.get(f"/api/observations/{new_observation['id']}/photos").json()
+            assert len(photos) == 1
+            for key, url_key in (("file_path", "file_url"), ("thumb_path", "thumb_url")):
+                path = photo[key]
+                downloaded = target.get(photos[0][url_key])
+                assert downloaded.status_code == 200
+                assert downloaded.content == (upload_dir / path).read_bytes() == (tmp_path / "uploads" / path).read_bytes()
     finally:
         target_engine.dispose()
+
+
+def test_heic_upload_stores_jpeg_and_webp(client, observation_data):
+    sample = BytesIO()
+    from_pillow(Image.new("RGB", (640, 320), "#2f5d3a")).save(sample)
+    observation = client.post("/api/observations", json=observation_data).json()
+    response = client.post(
+        f"/api/observations/{observation['id']}/photos",
+        files={"files": ("iphone.heic", sample.getvalue(), "image/heic")},
+    )
+    assert response.status_code == 201, response.text
+    photo = response.json()[0]
+    for field, extension, format, size in (
+        ("file_url", ".jpg", "JPEG", (640, 320)),
+        ("thumb_url", ".webp", "WEBP", (400, 200)),
+    ):
+        assert photo[field].endswith(extension)
+        download = client.get(photo[field])
+        assert download.status_code == 200
+        with Image.open(BytesIO(download.content)) as image:
+            image.load()
+            assert (image.format, image.size) == (format, size)
 
 
 def test_observation_group_and_inclusive_tokyo_dates(client, observation_data):

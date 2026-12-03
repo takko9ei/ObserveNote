@@ -81,15 +81,15 @@ export default function DataPage() {
       <h2>导出</h2>
       <div className="actions">
         <a className="button" href="/api/export/observations.csv" download>导出 CSV</a>
-        <a className="button" href="/api/export/backup.json" download>导出 JSON 备份</a>
+        <a className="button" href="/api/export/backup.zip" download>导出 ZIP 备份</a>
       </div>
     </section>
     <ImportForm title="CSV 导入" accept=".csv,text/csv" action="导入 CSV" submitFile={api.importCsv}
       renderReport={(report) => <CsvReport report={report} />} />
-    <ImportForm title="JSON 恢复" accept=".json,application/json" action="恢复备份" submitFile={api.restoreBackup}
+    <ImportForm title="备份恢复" accept=".zip,.json,application/zip,application/json" action="恢复备份" submitFile={api.restoreBackup}
       confirmation="将此备份合并到现有数据并跳过重复记录。确认恢复？"
       renderReport={(report) => <BackupReport report={report} />}>
-      <p>恢复照片前，请先将原图和缩略图复制到服务器的上传目录。</p>
+      <p>支持 ZIP 备份和旧版 JSON。ZIP 包含照片，旧版 JSON 只能关联上传目录中已有的照片文件。</p>
     </ImportForm>
   </>
 }

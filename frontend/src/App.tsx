@@ -339,10 +339,10 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
       <label>数量<input name="count" type="number" min="1" step="1" defaultValue={observation?.count ?? 1} required /></label>
       <label>备注<textarea name="notes" rows={4} defaultValue={observation?.notes ?? ''} /></label>
       <label>添加照片
-        <input type="file" multiple accept=".jpg,.jpeg,.png,.webp" disabled={busy}
+        <input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/heic,image/heif" disabled={busy}
           aria-describedby="photo-limits" onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
       </label>
-      <small id="photo-limits">JPG、PNG 或 WebP，单张最多 10 MB。保存观察时上传。</small>
+      <small id="photo-limits">JPG、PNG、WebP 或 HEIC，单张最多 10 MB。保存观察时上传。</small>
       {uploading && <p role="status">正在上传 {files.length} 张照片…</p>}
       {failure && <p role="alert">{failure}</p>}
       {matches.length > 0 && <div className="duplicate-warning">

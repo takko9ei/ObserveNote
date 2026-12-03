@@ -2,6 +2,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from pillow_heif import register_heif_opener
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
@@ -32,6 +34,7 @@ class FrontendFiles(StaticFiles):
 def create_app(database_engine=engine, dist_dir=DIST_DIR, upload_dir=UPLOAD_DIR):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        register_heif_opener()
         (upload_dir / "thumbs").mkdir(parents=True, exist_ok=True)
         Base.metadata.create_all(database_engine)
         with Session(database_engine) as db:
@@ -53,6 +56,10 @@ def create_app(database_engine=engine, dist_dir=DIST_DIR, upload_dir=UPLOAD_DIR)
     app.include_router(reports.router, prefix="/api")
     app.include_router(data_transfer.router, prefix="/api")
     if (dist_dir / "index.html").is_file():
+        @app.get("/favicon.ico", include_in_schema=False)
+        def legacy_favicon():
+            return RedirectResponse("/favicon.svg")
+
         app.mount("/", FrontendFiles(directory=dist_dir, html=True), name="frontend")
     return app
 

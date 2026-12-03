@@ -24,7 +24,7 @@ test('offers both downloads and displays the CSV import report', async () => {
   open()
   expect(screen.getByRole('link', { name: '数据' }).getAttribute('href')).toBe('/data')
   expect(screen.getByRole('link', { name: '导出 CSV' }).getAttribute('href')).toBe('/api/export/observations.csv')
-  expect(screen.getByRole('link', { name: '导出 JSON 备份' }).getAttribute('href')).toBe('/api/export/backup.json')
+  expect(screen.getByRole('link', { name: '导出 ZIP 备份' }).getAttribute('href')).toBe('/api/export/backup.zip')
   fireEvent.change(screen.getByLabelText('CSV 导入文件'), {
     target: { files: [new File(['csv'], 'observations.csv')] },
   })
@@ -51,7 +51,7 @@ test('requires confirmation before restoring and displays duplicate and missing 
   }))
   vi.stubGlobal('fetch', fetch)
   open()
-  fireEvent.change(screen.getByLabelText('JSON 恢复文件'), {
+  fireEvent.change(screen.getByLabelText('备份恢复文件'), {
     target: { files: [new File(['{}'], 'backup.json')] },
   })
   const restore = screen.getByRole<HTMLButtonElement>('button', { name: '恢复备份' })
@@ -65,7 +65,27 @@ test('requires confirmation before restoring and displays duplicate and missing 
     expect(screen.getByText('照片 #9：原图或缩略图缺失，或路径无效')).toBeTruthy()
   })
   expect(confirm).toHaveBeenCalledTimes(2)
-  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/import/backup.json', {
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/import/backup.zip', {
     method: 'POST', body: expect.any(FormData),
   })
+})
+
+test('selects and uploads a ZIP backup and displays restored photos', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) => json({
+    species: { restored: 0, duplicates: 1 }, trips: { restored: 0, duplicates: 0 },
+    observations: { restored: 1, duplicates: 0 }, photos: { restored: 2, duplicates: 0 },
+    skipped_photos: [],
+  }))
+  vi.stubGlobal('fetch', fetch)
+  open()
+  const input = screen.getByLabelText<HTMLInputElement>('备份恢复文件')
+  expect(input.accept.split(',')).toEqual(expect.arrayContaining(['.zip', '.json']))
+  const file = new File(['zip'], 'backup.zip', { type: 'application/zip' })
+  fireEvent.change(input, { target: { files: [file] } })
+  fireEvent.submit(screen.getByRole<HTMLButtonElement>('button', { name: '恢复备份' }).form!)
+  expect(await screen.findByText('照片：恢复 2 条，跳过重复 0 条')).toBeTruthy()
+  const [[url, options]] = fetch.mock.calls
+  expect(url).toBe('/api/import/backup.zip')
+  expect((options.body as FormData).get('file')).toBe(file)
 })

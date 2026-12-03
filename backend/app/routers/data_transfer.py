@@ -1,12 +1,16 @@
 import csv
 from collections import Counter
+from contextlib import nullcontext
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
+from shutil import copyfileobj
+from tempfile import TemporaryFile
+from zipfile import BadZipFile, ZipFile, is_zipfile
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -119,6 +123,34 @@ def export_csv(db: Database):
 def export_backup(db: Database):
     return JSONResponse(
         snapshot(db).model_dump(mode="json"), headers=attachment("backup.json"),
+    )
+
+
+@router.get("/export/backup.zip")
+def export_backup_zip(request: Request, db: Database):
+    data = snapshot(db)
+    root = request.app.state.upload_dir.resolve()
+
+    def chunks():
+        with TemporaryFile() as output:
+            with ZipFile(output, "w") as archive:
+                archive.writestr("backup.json", data.model_dump_json())
+                paths = {path for photo in data.photos for path in (photo.file_path, photo.thumb_path)}
+                for path in sorted(paths):
+                    if available_photo_path(root, path):
+                        try:
+                            with (root / path).open("rb") as source:
+                                with archive.open(f"uploads/{path}", "w", force_zip64=True) as entry:
+                                    copyfileobj(source, entry)
+                        except FileNotFoundError:
+                            # A photo can be deleted after the metadata snapshot.
+                            continue
+            output.seek(0)
+            while chunk := output.read(1024 * 1024):
+                yield chunk
+
+    return StreamingResponse(
+        chunks(), media_type="application/zip", headers=attachment("backup.zip"),
     )
 
 
@@ -276,27 +308,77 @@ def validate_backup(data: Backup):
             raise HTTPException(400, f"照片 #{photo.id} 引用了备份中不存在的观察")
 
 
-def available_photo_path(root: Path, value: str) -> bool:
+def safe_photo_path(root: Path, value: str) -> bool:
     path = Path(value)
     try:
         return (
             bool(path.parts) and not path.is_absolute() and ".." not in path.parts
             and path.as_posix() == value and (root / path).resolve() == root / path
-            and (root / path).is_file()
+            and '\\' not in value
         )
     except (OSError, ValueError, RuntimeError):
         return False
 
 
+def available_photo_path(root: Path, value: str) -> bool:
+    return safe_photo_path(root, value) and (root / value).is_file()
+
+
+def restore_photo_files(archive: ZipFile, root: Path, paths: tuple[str, str]) -> list[Path]:
+    if not all(safe_photo_path(root, path) for path in paths):
+        raise ValueError("照片路径无效")
+    if Path(paths[0]).suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"} or Path(paths[1]).suffix.lower() != ".webp":
+        raise ValueError("照片文件扩展名无效")
+
+    created = []
+    try:
+        for path in paths:
+            destination = root / path
+            with archive.open(f"uploads/{path}") as source:
+                if destination.is_file():
+                    with destination.open("rb") as current:
+                        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                            if current.read(len(chunk)) != chunk:
+                                raise ValueError("照片文件与现有文件冲突")
+                        if current.read(1):
+                            raise ValueError("照片文件与现有文件冲突")
+                else:
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    with destination.open("xb") as output:
+                        created.append(destination)
+                        copyfileobj(source, output)
+    except Exception:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+    return created
+
+
+@router.post("/import/backup.zip")
 @router.post("/import/backup.json")
 def import_backup(file: Annotated[UploadFile, File()], request: Request, db: Database) -> RestoreReport:
+    created_files: list[Path] = []
     try:
-        data = Backup.model_validate_json(file.file.read())
+        package = ZipFile(file.file) if is_zipfile(file.file) else nullcontext()
+        file.file.seek(0)
+        with package as archive:
+            content = archive.read("backup.json") if archive is not None else file.file.read()
+            data = Backup.model_validate_json(content)
+            validate_backup(data)
+            return restore_backup(db, data, request.app.state.upload_dir.resolve(), archive, created_files)
     except ValidationError as error:
         field = ".".join(map(str, error.errors()[0]["loc"])) or "JSON"
         raise HTTPException(400, f"备份格式无效：{field}") from error
-    validate_backup(data)
+    except (BadZipFile, KeyError, NotImplementedError, RuntimeError) as error:
+        raise HTTPException(400, "ZIP 备份损坏或缺少 backup.json") from error
+    finally:
+        for path in created_files:
+            path.unlink(missing_ok=True)
 
+
+def restore_backup(
+    db: Session, data: Backup, root: Path, archive: ZipFile | None, created_files: list[Path],
+) -> RestoreReport:
     db.execute(text("BEGIN IMMEDIATE"))
     report = RestoreReport(
         species=RestoreCount(), trips=RestoreCount(), observations=RestoreCount(),
@@ -312,7 +394,6 @@ def import_backup(file: Annotated[UploadFile, File()], request: Request, db: Dat
         db, Observation, data.observations, observation_key, report.observations,
     )
 
-    root = request.app.state.upload_dir.resolve()
     existing = {
         (photo.file_path, photo.thumb_path): photo.observation_id
         for photo in db.scalars(select(Photo))
@@ -321,22 +402,36 @@ def import_backup(file: Annotated[UploadFile, File()], request: Request, db: Dat
     for photo in data.photos:
         observation_id = observation_ids[photo.observation_id]
         values = photo.model_dump(exclude={"id", "observation_id"})
-        if not all(available_photo_path(root, path) for path in (photo.file_path, photo.thumb_path)):
+        paths = photo.file_path, photo.thumb_path
+        if archive is None and not all(available_photo_path(root, path) for path in paths):
             report.skipped_photos.append(SkippedPhoto(id=photo.id, reason="原图或缩略图缺失，或路径无效"))
             continue
-        paths = photo.file_path, photo.thumb_path
-        if paths in existing:
-            if existing[paths] == observation_id:
-                report.photos.duplicates += 1
-            else:
-                report.skipped_photos.append(SkippedPhoto(id=photo.id, reason="照片文件已关联其他观察"))
+        duplicate = paths in existing and existing[paths] == observation_id
+        if paths in existing and not duplicate:
+            report.skipped_photos.append(SkippedPhoto(id=photo.id, reason="照片文件已关联其他观察"))
             continue
-        if used_paths.intersection(paths) or photo.file_path == photo.thumb_path:
+        if paths[0] == paths[1] or (not duplicate and used_paths.intersection(paths)):
             report.skipped_photos.append(SkippedPhoto(id=photo.id, reason="原图或缩略图路径冲突"))
+            continue
+        if archive is not None:
+            try:
+                created_files.extend(restore_photo_files(archive, root, paths))
+            except KeyError:
+                report.skipped_photos.append(SkippedPhoto(id=photo.id, reason="ZIP 中缺少原图或缩略图"))
+                continue
+            except ValueError as error:
+                report.skipped_photos.append(SkippedPhoto(id=photo.id, reason=str(error)))
+                continue
+            except (FileExistsError, IsADirectoryError, NotADirectoryError):
+                report.skipped_photos.append(SkippedPhoto(id=photo.id, reason="原图或缩略图路径冲突"))
+                continue
+        if duplicate:
+            report.photos.duplicates += 1
             continue
         db.add(Photo(observation_id=observation_id, **values))
         used_paths.update(paths)
         existing[paths] = observation_id
         report.photos.restored += 1
     db.commit()
+    created_files.clear()
     return report

@@ -144,7 +144,7 @@ function listTrips(page: number, pageSize = 20) {
 
 export const api = {
   importCsv: (file: File) => importFile<CsvImportReport>('/import/observations.csv', file),
-  restoreBackup: (file: File) => importFile<BackupRestoreReport>('/import/backup.json', file),
+  restoreBackup: (file: File) => importFile<BackupRestoreReport>('/import/backup.zip', file),
   observationPhotos: (id: string) => request<Photo[]>(`/observations/${id}/photos`),
   photoWall: (page: number) => request<Page<PhotoWallItem>>(`/photos?page=${page}`),
   uploadPhotos: (id: string, files: File[]) => {
