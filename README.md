@@ -23,21 +23,29 @@
 
 ## 运行方式
 
-> 开发中，运行说明将随版本完善。最终形态：后端单进程托管前端构建产物，一条命令启动全站。
+需要 Python 3.11+ 和 Node.js 20+。从仓库根目录打开两个终端。
 
-开发模式（前后端分离）：
+在第一个终端启动后端（http://localhost:8000，API 文档在 `/docs`）：
 
 ```bash
-# 后端 http://localhost:8000
 cd backend
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --host localhost --port 8000
+```
 
-# 前端 http://localhost:5173
+后端启动时自动创建 `backend/data/observenote.db` 和所需表。物种表为空时自动导入 20 种日本常见鸟类。
+
+在第二个终端启动前端（http://localhost:5173）：
+
+```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
+
+Vite 会把 `/api` 请求代理到 `localhost:8000`。也可以先在前端目录运行 `npm run build`，再启动后端，由 FastAPI 在 8000 端口同时提供网页和 API。
 
 ## 开发计划
 

@@ -1,0 +1,142 @@
+[
+  {
+    "name_zh": "麻雀",
+    "name_en": "Eurasian Tree Sparrow",
+    "scientific_name": "Passer montanus",
+    "name_ja": "スズメ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "栗耳短脚鹎",
+    "name_en": "Brown-eared Bulbul",
+    "scientific_name": "Hypsipetes amaurotis",
+    "name_ja": "ヒヨドリ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "大嘴乌鸦",
+    "name_en": "Large-billed Crow",
+    "scientific_name": "Corvus macrorhynchos",
+    "name_ja": "ハシブトガラス",
+    "group": "bird"
+  },
+  {
+    "name_zh": "小嘴乌鸦",
+    "name_en": "Carrion Crow",
+    "scientific_name": "Corvus corone",
+    "name_ja": "ハシボソガラス",
+    "group": "bird"
+  },
+  {
+    "name_zh": "白颊椋鸟",
+    "name_en": "White-cheeked Starling",
+    "scientific_name": "Spodiopsar cineraceus",
+    "name_ja": "ムクドリ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "山斑鸠",
+    "name_en": "Oriental Turtle-Dove",
+    "scientific_name": "Streptopelia orientalis",
+    "name_ja": "キジバト",
+    "group": "bird"
+  },
+  {
+    "name_zh": "白鹡鸰",
+    "name_en": "White Wagtail",
+    "scientific_name": "Motacilla alba",
+    "name_ja": "ハクセキレイ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "日本鹡鸰",
+    "name_en": "Japanese Wagtail",
+    "scientific_name": "Motacilla grandis",
+    "name_ja": "セグロセキレイ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "灰鹡鸰",
+    "name_en": "Gray Wagtail",
+    "scientific_name": "Motacilla cinerea",
+    "name_ja": "キセキレイ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "远东山雀",
+    "name_en": "Japanese Tit",
+    "scientific_name": "Parus minor",
+    "name_ja": "シジュウカラ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "长尾山雀",
+    "name_en": "Long-tailed Tit",
+    "scientific_name": "Aegithalos caudatus",
+    "name_ja": "エナガ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "杂色山雀",
+    "name_en": "Varied Tit",
+    "scientific_name": "Sittiparus varius",
+    "name_ja": "ヤマガラ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "金翅雀",
+    "name_en": "Oriental Greenfinch",
+    "scientific_name": "Chloris sinica",
+    "name_ja": "カワラヒワ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "三道眉草鹀",
+    "name_en": "Meadow Bunting",
+    "scientific_name": "Emberiza cioides",
+    "name_ja": "ホオジロ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "斑嘴鸭",
+    "name_en": "Eastern Spot-billed Duck",
+    "scientific_name": "Anas zonorhyncha",
+    "name_ja": "カルガモ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "绿头鸭",
+    "name_en": "Mallard",
+    "scientific_name": "Anas platyrhynchos",
+    "name_ja": "マガモ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "苍鹭",
+    "name_en": "Gray Heron",
+    "scientific_name": "Ardea cinerea",
+    "name_ja": "アオサギ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "白鹭",
+    "name_en": "Little Egret",
+    "scientific_name": "Egretta garzetta",
+    "name_ja": "コサギ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "普通翠鸟",
+    "name_en": "Common Kingfisher",
+    "scientific_name": "Alcedo atthis",
+    "name_ja": "カワセミ",
+    "group": "bird"
+  },
+  {
+    "name_zh": "家燕",
+    "name_en": "Barn Swallow",
+    "scientific_name": "Hirundo rustica",
+    "name_ja": "ツバメ",
+    "group": "bird"
+  }
+]
