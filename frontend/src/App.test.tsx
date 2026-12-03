@@ -160,6 +160,45 @@ const duplicate = {
   id: 4, observed_at: '2026-12-02T23:30:00Z', location_name: '上野公园', count: 3,
 }
 
+test.each([
+  ['/observations', '/api/observations?q=&page=1', '上野公园'],
+  ['/map', '/api/observations?page=1&page_size=100', '还没有带经纬度的观察记录。'],
+])('retries a failed load in %s and renders the result', async (path, endpoint, recoveredText) => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce({ ...json(null), ok: false, status: 404 })
+    .mockResolvedValueOnce(json({
+      items: [{ ...duplicate, species: sparrow, latitude: null, longitude: null }],
+      total: 1, page: 1, page_size: 100,
+    }))
+  vi.stubGlobal('fetch', fetch)
+  renderPage(path)
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', '请求失败（404），请稍后重试。')
+  expect(fetch).toHaveBeenCalledTimes(1)
+
+  fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  expect(await screen.findByText(recoveredText)).toBeTruthy()
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([endpoint, endpoint])
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('retries the current species search after its query changes', async () => {
+  const failure = { ...json(null), ok: false, status: 404 }
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce(json([sparrow]))
+  vi.stubGlobal('fetch', fetch)
+  renderPage('/species')
+  await screen.findByRole('alert')
+  fireEvent.change(screen.getByRole('searchbox', { name: '物种名称' }), { target: { value: 'Passer' } })
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  expect(await screen.findByText('麻雀')).toBeTruthy()
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/species?q=&group=', '/api/species?q=Passer&group=', '/api/species?q=Passer&group=',
+  ])
+})
+
 function mockDuplicateCheck(
   matches: typeof duplicate[],
   locations = (_keyword: string) => json([]),
@@ -250,6 +289,26 @@ test('selects a common location on the observation list and updates the filter',
   await waitFor(() => expect(fetch).toHaveBeenCalledWith(
     '/api/observations?' + new URLSearchParams({ q: '', page: '1', location: '上野公园' }), undefined,
   ))
+})
+
+test('shows a location suggestion error and recovers as the user keeps typing', async () => {
+  const locations = vi.fn()
+    .mockImplementationOnce(() => { throw new TypeError('Failed to fetch') })
+    .mockReturnValueOnce(json([{ location_name: '上野公园', observation_count: 2 }]))
+  mockDuplicateCheck([], locations)
+  renderPage('/observations')
+
+  const place = screen.getByRole<HTMLInputElement>('searchbox', { name: '地点名' })
+  fireEvent.change(place, { target: { value: '上' } })
+  const alert = await screen.findByRole('alert')
+  expect(alert.closest('.picker-suggestions')).toBeTruthy()
+  expect(alert.textContent).toBe('无法连接服务器，请检查网络后重试。')
+  expect(place.value).toBe('上')
+
+  fireEvent.change(place, { target: { value: '上野' } })
+  expect(await screen.findByRole('button', { name: '上野公园' })).toBeTruthy()
+  expect(locations.mock.calls).toEqual([['上'], ['上野']])
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 test('searches for a location in the edit form and saves the selection', async () => {

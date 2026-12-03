@@ -62,13 +62,13 @@ function GalleryPhoto({ photo, onRemove }: { photo: Photo; onRemove: () => void 
 
 export function PhotoGallery({ id }: { id: string }) {
   const load = useCallback(() => api.observationPhotos(id), [id])
-  const { data, error } = useRequest(load)
+  const { data, error, retry } = useRequest(load)
   const [removed, setRemoved] = useState<number[]>([])
   const photos = data?.filter((photo) => !removed.includes(photo.id))
 
   return <section className="photo-gallery">
     <h2>照片</h2>
-    {!photos ? <Status error={error} /> : photos.length
+    {!photos ? <Status error={error} retry={retry} /> : photos.length
       ? <ul className="photo-grid">{photos.map((photo) =>
         <GalleryPhoto key={photo.id} photo={photo} onRemove={() => setRemoved((ids) => [...ids, photo.id])} />
       )}</ul>
@@ -88,8 +88,8 @@ export function PhotoWall() {
 
 function PhotoWallResults({ page }: { page: number }) {
   const [load] = useState(() => () => api.photoWall(page))
-  const { data, error } = useRequest(load)
-  if (!data) return <Status error={error} />
+  const { data, error, retry } = useRequest(load)
+  if (!data) return <Status error={error} retry={retry} />
 
   const pages = Math.max(1, Math.ceil(data.total / data.page_size))
   return <>

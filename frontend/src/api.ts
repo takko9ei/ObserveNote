@@ -123,7 +123,7 @@ interface Page<T> {
   page_size: number
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestResponse(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch('/api' + path, init).catch((reason) => {
     if (init?.signal?.aborted) throw reason
     throw new Error('无法连接服务器，请检查网络后重试。')
@@ -134,6 +134,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (response.status === 422) throw new Error('输入内容有误，请检查日期、必填项或数值范围。')
     throw new Error(`请求失败（${response.status}），请稍后重试。`)
   }
+  return response
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await requestResponse(path, init)
   return response.status === 204 ? undefined as T : response.json()
 }
 
@@ -143,6 +148,8 @@ function listTrips(page: number, pageSize = 20) {
 }
 
 export const api = {
+  exportData: async (filename: 'observations.csv' | 'backup.zip') =>
+    (await requestResponse('/export/' + filename)).blob(),
   importCsv: (file: File) => importFile<CsvImportReport>('/import/observations.csv', file),
   restoreBackup: (file: File) => importFile<BackupRestoreReport>('/import/backup.zip', file),
   observationPhotos: (id: string) => request<Photo[]>(`/observations/${id}/photos`),

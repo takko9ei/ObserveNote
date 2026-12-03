@@ -1,24 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useNavigate, type NavigateFunction } from 'react-router-dom'
 import { latLngBounds, marker } from 'leaflet'
 import { api, speciesGroups, type Observation } from './api'
 import { coordinates, createMap, pointIcon } from './leafletMap'
+import { useRequest } from './recordView'
 
 const groups = { ...speciesGroups, other: '其他' }
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
 
 export function useMapObservations() {
-  const [data, setData] = useState<Observation[]>()
-  const [error, setError] = useState('')
-  useEffect(() => {
-    const controller = new AbortController()
-    api.mapObservations(controller.signal).then(
-      (items) => { if (!controller.signal.aborted) setData(items) },
-      (reason) => { if (!controller.signal.aborted) setError(reason.message || '无法连接服务器') },
-    )
-    return () => controller.abort()
-  }, [])
-  return { data, error }
+  return useRequest(api.mapObservations)
 }
 
 function popup(observations: Observation[], navigate: NavigateFunction) {

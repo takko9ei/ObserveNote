@@ -8,10 +8,10 @@ interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'o
 
 export default function LocationPicker({ value, onChange, ...inputProps }: Props) {
   const [open, setOpen] = useState(false)
-  const [result, setResult] = useState<{ keyword: string; items: LocationSuggestion[] }>()
+  const [result, setResult] = useState<{ keyword: string; items?: LocationSuggestion[]; error?: string }>()
   const input = useRef<HTMLInputElement>(null)
   const keyword = value.trim()
-  const items = open && result?.keyword === keyword ? result.items : undefined
+  const suggestions = open && result?.keyword === keyword ? result : undefined
 
   useEffect(() => {
     if (!open) return
@@ -21,8 +21,8 @@ export default function LocationPicker({ value, onChange, ...inputProps }: Props
         (items) => {
           if (!controller.signal.aborted) setResult({ keyword, items })
         },
-        () => {
-          if (!controller.signal.aborted) setResult(undefined)
+        (reason) => {
+          if (!controller.signal.aborted) setResult({ keyword, error: reason.message })
         },
       )
     }, 200)
@@ -58,16 +58,16 @@ export default function LocationPicker({ value, onChange, ...inputProps }: Props
           onChange(event.target.value)
         }} />
     </label>
-    {!!items?.length && <div className="picker-suggestions">
-      <ul aria-label="候选地点">
-        {items.map(({ location_name }) => <li key={location_name}>
+    {(suggestions?.error || !!suggestions?.items?.length) && <div className="picker-suggestions">
+      {suggestions.error ? <p role="alert">{suggestions.error}</p> : <ul aria-label="候选地点">
+        {suggestions.items?.map(({ location_name }) => <li key={location_name}>
           <button type="button" onClick={() => {
             input.current?.focus()
             close()
             onChange(location_name)
           }}>{location_name}</button>
         </li>)}
-      </ul>
+      </ul>}
     </div>}
   </div>
 }

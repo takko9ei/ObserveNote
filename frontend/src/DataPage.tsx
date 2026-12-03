@@ -75,14 +75,39 @@ function ImportForm<T>({ title, accept, action, submitFile, confirmation, render
 }
 
 export default function DataPage() {
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
+
+  async function download(filename: Parameters<typeof api.exportData>[0]) {
+    setExporting(true)
+    setExportError('')
+    try {
+      const blob = await api.exportData(filename)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      try {
+        link.click()
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      }
+    } catch (reason) {
+      setExportError((reason as Error).message)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return <>
     <h1>数据</h1>
     <section>
       <h2>导出</h2>
       <div className="actions">
-        <a className="button" href="/api/export/observations.csv" download>导出 CSV</a>
-        <a className="button" href="/api/export/backup.zip" download>导出 ZIP 备份</a>
+        <button type="button" disabled={exporting} onClick={() => void download('observations.csv')}>导出 CSV</button>
+        <button type="button" disabled={exporting} onClick={() => void download('backup.zip')}>导出 ZIP 备份</button>
       </div>
+      {exportError && <p role="alert">{exportError}</p>}
     </section>
     <ImportForm title="CSV 导入" accept=".csv,text/csv" action="导入 CSV" submitFile={api.importCsv}
       renderReport={(report) => <CsvReport report={report} />} />

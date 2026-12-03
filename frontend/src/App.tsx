@@ -102,8 +102,8 @@ function ObservationList() {
 
 function ObservationResults({ filters, page }: { filters: URLSearchParams; page: number }) {
   const [request] = useState(() => () => api.observations(filters, page))
-  const { data, error } = useRequest(request)
-  if (!data) return <Status error={error} />
+  const { data, error, retry } = useRequest(request)
+  if (!data) return <Status error={error} retry={retry} />
   const pages = Math.max(1, Math.ceil(data.total / data.page_size))
   const pageUrl = (number: number) => {
     const next = new URLSearchParams(filters)
@@ -137,7 +137,7 @@ function SpeciesList() {
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState('')
   const load = useCallback(() => api.species(query, group), [query, group])
-  const { data, error } = useRequest(load)
+  const { data, error, retry } = useRequest(load)
   return <>
     <h1>物种</h1>
     <div className="fields">
@@ -152,7 +152,7 @@ function SpeciesList() {
         </select>
       </label>
     </div>
-    {!data ? <Status error={error} /> : data.length
+    {!data ? <Status error={error} retry={retry} /> : data.length
       ? <ul className="records">{data.map((species) =>
         <li key={species.id}><Link to={`/species/${species.id}`}>
           <Names species={species} />
@@ -169,8 +169,8 @@ function SpeciesList() {
 function SpeciesDetail() {
   const { id = '' } = useParams()
   const load = useCallback(() => api.speciesDetail(id), [id])
-  const { data, error } = useRequest(load)
-  if (!data) return <Status error={error} />
+  const { data, error, retry } = useRequest(load)
+  if (!data) return <Status error={error} retry={retry} />
 
   const date = (value: string | null) =>
     value ? <time dateTime={value}>{formatDate.format(new Date(value))}</time> : '—'
@@ -201,7 +201,7 @@ function SpeciesDetail() {
 
 function ObservationDetail({ id }: { id: string }) {
   const [load] = useState(() => () => api.observation(id))
-  const { data, error } = useRequest(load)
+  const { data, error, retry } = useRequest(load)
   const navigate = useNavigate()
   const { state } = useLocation()
   const [deleteError, setDeleteError] = useState('')
@@ -220,7 +220,7 @@ function ObservationDetail({ id }: { id: string }) {
     }
   }
 
-  if (!data) return <Status error={error} />
+  if (!data) return <Status error={error} retry={retry} />
   return <>
     <Link to="/observations">返回观察列表</Link>
     <h1>观察详情</h1>
@@ -251,7 +251,7 @@ function localDateTime(value: Date) {
 
 function ObservationForm({ observation, initialTripId = '' }: { observation?: Observation; initialTripId?: string }) {
   const [tripId, setTripId] = useState(observation?.trip_id?.toString() ?? initialTripId)
-  const { data: trips, error: tripError } = useRequest(api.allTrips)
+  const { data: trips, error: tripError, retry: retryTrips } = useRequest(api.allTrips)
   const [selected, setSelected] = useState<SpeciesSummary | undefined>(observation?.species)
   const [failure, setFailure] = useState('')
   const [savedId, setSavedId] = useState(observation?.id.toString())
@@ -334,7 +334,7 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
           {trips?.map((trip) => <option key={trip.id} value={trip.id}>{trip.title}（{trip.date}）</option>)}
         </select>
       </label>
-      {!trips && <Status error={tripError ? `出行列表加载失败：${tripError}` : ''} />}
+      {!trips && <Status error={tripError ? `出行列表加载失败：${tripError}` : ''} retry={retryTrips} />}
       <CoordinatePicker latitude={observation?.latitude} longitude={observation?.longitude} />
       <label>数量<input name="count" type="number" min="1" step="1" defaultValue={observation?.count ?? 1} required /></label>
       <label>备注<textarea name="notes" rows={4} defaultValue={observation?.notes ?? ''} /></label>
@@ -373,8 +373,8 @@ function NewObservation() {
 
 function EditObservation({ id }: { id: string }) {
   const [load] = useState(() => () => api.observation(id))
-  const { data, error } = useRequest(load)
-  return data ? <ObservationForm observation={data} /> : <Status error={error} />
+  const { data, error, retry } = useRequest(load)
+  return data ? <ObservationForm observation={data} /> : <Status error={error} retry={retry} />
 }
 
 function ObservationRoute({ edit = false }: { edit?: boolean }) {
@@ -383,10 +383,10 @@ function ObservationRoute({ edit = false }: { edit?: boolean }) {
 }
 
 function MapPage() {
-  const { data, error } = useMapObservations()
+  const { data, error, retry } = useMapObservations()
   return <>
     <h1>地图</h1>
-    {data ? <ObservationMap observations={data} /> : <Status error={error} />}
+    {data ? <ObservationMap observations={data} /> : <Status error={error} retry={retry} />}
   </>
 }
 

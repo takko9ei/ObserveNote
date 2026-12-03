@@ -16,8 +16,8 @@ export function TripList() {
 
 function TripResults({ page }: { page: number }) {
   const load = useCallback(() => api.trips(page), [page])
-  const { data, error } = useRequest(load)
-  if (!data) return <Status error={error} />
+  const { data, error, retry } = useRequest(load)
+  if (!data) return <Status error={error} retry={retry} />
   const pages = Math.max(1, Math.ceil(data.total / data.page_size))
   return <>
     {data.items.length ? <ul className="records">
@@ -129,8 +129,8 @@ function TripDetails({ trip }: { trip: TripDetail }) {
 
 function LoadedTrip({ id, edit }: { id: string; edit: boolean }) {
   const load = useCallback(() => api.trip(id), [id])
-  const { data, error } = useRequest(load)
-  if (!data) return <Status error={error} />
+  const { data, error, retry } = useRequest(load)
+  if (!data) return <Status error={error} retry={retry} />
   return edit ? <TripForm trip={data} /> : <TripDetails trip={data} />
 }
 
@@ -164,10 +164,10 @@ function ChecklistHeading({ title, ready = true }: { title: string; ready?: bool
 }
 
 export function LifeList() {
-  const { data, error } = useRequest(api.lifeList)
+  const { data, error, retry } = useRequest(api.lifeList)
   return <div className="print-checklist">
     <ChecklistHeading title="生命清单" ready={Boolean(data)} />
-    {!data ? <Status error={error} /> : data.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="生命清单表格">
+    {!data ? <Status error={error} retry={retry} /> : data.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="生命清单表格">
       <table className="life-list" aria-label="生命清单">
         <thead><tr><th scope="col">物种</th><th scope="col">首见日期</th>
           <th scope="col">观察次数</th><th className="no-print" scope="col">最近日期</th></tr></thead>

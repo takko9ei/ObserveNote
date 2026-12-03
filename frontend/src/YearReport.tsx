@@ -8,8 +8,8 @@ const tokyoYear = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'As
 
 function ReportContents({ year }: { year: number }) {
   const load = useCallback(() => api.yearReport(year), [year])
-  const { data, error } = useRequest(load)
-  if (!data) return <Status error={error} />
+  const { data, error, retry } = useRequest(load)
+  if (!data) return <Status error={error} retry={retry} />
 
   return <div className="dashboard">
     <section aria-labelledby="report-overview">
@@ -53,7 +53,7 @@ function ReportContents({ year }: { year: number }) {
 
 export default function YearReport() {
   const [year, setYear] = useState(() => Number(tokyoYear.format(new Date())))
-  const { data: years, error } = useRequest(api.reportYears)
+  const { data: years, error, retry } = useRequest(api.reportYears)
   return <>
     <div className="heading">
       <h1>年度报告</h1>
@@ -61,7 +61,7 @@ export default function YearReport() {
         {(years ?? [year]).map((option) => <option key={option} value={option}>{option} 年</option>)}
       </select></label>
     </div>
-    {error && <p role="alert">无法加载可选年份。{error}</p>}
+    {error && <Status error={`无法加载可选年份。${error}`} retry={retry} />}
     <ReportContents key={year} year={year} />
   </>
 }

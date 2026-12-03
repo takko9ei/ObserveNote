@@ -1,24 +1,30 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { type SpeciesSummary } from './api'
 
-export function useRequest<T>(load: () => Promise<T>) {
+export function useRequest<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt((previous) => previous + 1), [])
   useEffect(() => {
-    let current = true
+    const controller = new AbortController()
+    const { signal } = controller
     setData(undefined)
     setError('')
-    load().then(
-      (result) => { if (current) setData(result) },
-      (reason) => { if (current) setError(reason.message || '无法连接服务器') },
+    load(signal).then(
+      (result) => { if (!signal.aborted) setData(result) },
+      (reason) => { if (!signal.aborted) setError(reason.message || '无法连接服务器') },
     )
-    return () => { current = false }
-  }, [load])
-  return { data, error }
+    return () => controller.abort()
+  }, [load, attempt])
+  return { data, error, retry }
 }
 
-export function Status({ error }: { error: string }) {
-  return error ? <p role="alert">{error}</p> : <p role="status">加载中…</p>
+export function Status({ error, retry }: { error: string; retry: () => void }) {
+  return error ? <>
+    <p role="alert">{error}</p>
+    <button type="button" onClick={retry}>重试</button>
+  </> : <p role="status">加载中…</p>
 }
 
 export function Names({ species }: { species: SpeciesSummary }) {

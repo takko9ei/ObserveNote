@@ -8,13 +8,13 @@ const tokyoDate = new Intl.DateTimeFormat('zh-CN', {
 })
 
 export default function Dashboard() {
-  const { data, error } = useRequest(api.stats)
+  const { data, error, retry } = useRequest(api.stats)
   return <>
     <div className="heading">
       <h1>统计</h1>
       <Link className="button" to="/observations/new">新建观察</Link>
     </div>
-    {!data ? <Status error={error} /> : <div className="dashboard">
+    {!data ? <Status error={error} retry={retry} /> : <div className="dashboard">
       <section aria-labelledby="overview-title">
         <h2 id="overview-title">观察概览</h2>
         <dl className="stat-counts">

@@ -15,7 +15,46 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('offers both downloads and displays the CSV import report', async () => {
+test.each([
+  ['导出 CSV', 'observations.csv', 'text/csv', '请求失败（404），请稍后重试。'],
+  ['导出 ZIP 备份', 'backup.zip', 'application/zip', '无法连接服务器，请检查网络后重试。'],
+])('reports a failed %s and downloads the original blob on retry', async (label, filename, type, message) => {
+  const blob = new Blob(['exported bytes'], { type })
+  const readBlob = vi.fn().mockResolvedValue(blob)
+  const fetch = vi.fn()
+  if (filename === 'observations.csv') {
+    fetch.mockResolvedValueOnce({ ok: false, status: 404, json: async () => { throw new SyntaxError() } })
+  } else {
+    fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  }
+  fetch.mockResolvedValueOnce({ ok: true, blob: readBlob })
+  vi.stubGlobal('fetch', fetch)
+  const createObjectURL = vi.fn().mockReturnValue('blob:export')
+  const revokeObjectURL = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = createObjectURL
+    static revokeObjectURL = revokeObjectURL
+  })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  open()
+  const button = screen.getByRole('button', { name: label })
+  fireEvent.click(button)
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toBe(message)
+  expect(alert.closest('section')).toBe(button.closest('section'))
+  expect(createObjectURL).not.toHaveBeenCalled()
+  expect(click).not.toHaveBeenCalled()
+
+  fireEvent.click(button)
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+  expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(blob)
+  expect(click.mock.contexts[0]).toMatchObject({ href: 'blob:export', download: filename })
+  expect(fetch.mock.calls).toEqual(Array.from({ length: 2 }, () => ['/api/export/' + filename, undefined]))
+  expect(screen.queryByRole('alert')).toBeNull()
+  await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:export'))
+})
+
+test('displays the CSV import report', async () => {
   const fetch = vi.fn(async () => json({
     imported: 2, failures: [{ row: 4, reason: 'count 必须是正整数' }],
     created_species: 1, default_species_group: 'bird', created_trips: 1,
@@ -23,8 +62,6 @@ test('offers both downloads and displays the CSV import report', async () => {
   vi.stubGlobal('fetch', fetch)
   open()
   expect(screen.getByRole('link', { name: '数据' }).getAttribute('href')).toBe('/data')
-  expect(screen.getByRole('link', { name: '导出 CSV' }).getAttribute('href')).toBe('/api/export/observations.csv')
-  expect(screen.getByRole('link', { name: '导出 ZIP 备份' }).getAttribute('href')).toBe('/api/export/backup.zip')
   fireEvent.change(screen.getByLabelText('CSV 导入文件'), {
     target: { files: [new File(['csv'], 'observations.csv')] },
   })
