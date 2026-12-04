@@ -349,3 +349,14 @@
 - 后端 `pytest -q -W error` 两次均为 77 passed、0 warnings。现有虚拟环境使用 pillow-heif 1.8.1，全新环境按现有约束解析到 1.9.0。临时虚拟环境已删除。
 - 照片 API 冒烟 4 项通过，使用临时应用实例、SQLite 库及上传目录。JPEG 原图下载内容与上传一致，WebP 缩略图为 400 × 100；HEIC 转存为可下载的 JPEG，WebP 缩略图为 400 × 200；非图片上传返回 HTTP 400。验证未访问运行库及运行上传目录。
 - 前端 Vitest 8 个测试文件共 48 项通过，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
+
+## 2026-12-04 · M-08 后端回归覆盖补强
+
+- 将 P1–P18 整理为 pytest 回归用例，覆盖透明 PNG 缩略图、CSV 导入、照片说明校验、观察查重、favicon 与 SPA 回退、快照 symlink 守卫、ZIP 备份恢复与导出竞态，以及东京时区。P3 另测磁盘孤儿文件与备份内容前缀相同但末尾多出字节的情况。
+- 所有 API 测试使用临时数据库和上传目录。P11、P12 使用真实的 `frontend/dist`，未构建前端时会跳过这两项。本轮验证先完成构建，再运行后端全量测试。未访问运行库及运行上传目录。
+
+### 验证
+
+- `pytest --cov=app --cov-report=term-missing` 通过 96 项。后端行覆盖率从 97%（998 行中 26 行未覆盖）提升至 99.7%（995/998，终端取整显示为 99%）。
+- 仅剩 `app/seed.py:23–25` 未覆盖。这 3 行是 CLI 入口，使用默认数据库引擎。`import_species` 本体已有覆盖。
+- 前端 `vitest run` 通过 8 个文件中的 48 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。

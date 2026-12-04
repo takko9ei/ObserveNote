@@ -4,7 +4,9 @@ from datetime import datetime
 from shutil import copytree
 from collections import Counter
 from io import BytesIO, StringIO
-from zipfile import ZipFile
+from pathlib import Path
+from struct import unpack_from
+from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,8 +16,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import make_engine
-from app.main import create_app
-from app.models import Observation, Species
+from app.main import DIST_DIR, create_app
+from app.models import Observation, Photo, Species
+from app.routers.stats import tokyo_now
 from app.seed import import_species
 
 
@@ -1137,3 +1140,254 @@ def test_csv_import_reports_counts_outside_positive_int64_range(client, valid_cs
     assert report["imported"] == 0
     assert [failure["row"] for failure in report["failures"]] == [2, 3, 4]
     assert all("count 必须是" in failure["reason"] for failure in report["failures"])
+
+
+@pytest.mark.parametrize("mode,color", [("P", 1), ("LA", (30, 128))], ids=["P1", "P2"])
+def test_transparent_png_upload_creates_webp_thumbnail(client, observation_data, mode, color):
+    observation = client.post("/api/observations", json=observation_data)
+    assert observation.status_code == 201, observation.text
+    with Image.new(mode, (800, 200), color) as image, BytesIO() as buffer:
+        if mode == "P":
+            image.putpalette([0, 0, 0, 0, 128, 0])
+            image.paste(0, (0, 0, 400, 200))
+            image.info["transparency"] = 0
+        image.save(buffer, format="PNG")
+        original = buffer.getvalue()
+
+    response = client.post(
+        f"/api/observations/{observation.json()['id']}/photos",
+        files={"files": (f"{mode}.png", original, "image/png")},
+    )
+    assert response.status_code == 201, response.text
+    photo, = response.json()
+    thumbnail = client.get(photo["thumb_url"])
+    assert thumbnail.status_code == 200
+    assert thumbnail.content[:4] == b"RIFF"
+    assert thumbnail.content[8:12] == b"WEBP"
+    with Image.open(BytesIO(thumbnail.content)) as image:
+        image.load()
+        assert image.format == "WEBP"
+        assert max(image.size) <= 400
+        assert image.mode == "RGBA"
+
+
+@pytest.mark.parametrize(("prefix", "suffix"), [
+    pytest.param(b"DIFFERENT-", b"", id="P3-different-content"),
+    pytest.param(b"", b"-EXTRA", id="P3-trailing-bytes"),
+    pytest.param(b"", b"", id="P4-identical-content"),
+])
+def test_zip_backup_handles_orphan_photo_files(photo_backup_zip, photo_backup, restore_target, prefix, suffix):
+    target, upload_dir = restore_target
+    photo, = photo_backup["photos"]
+    matching = not (prefix or suffix)
+    before = {}
+    with ZipFile(BytesIO(photo_backup_zip)) as archive:
+        for path in (photo["file_path"], photo["thumb_path"]):
+            content = archive.read(f"uploads/{path}")
+            destination = upload_dir / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(prefix + content + suffix)
+            before[destination] = destination.read_bytes(), destination.stat()
+
+    response = import_backup(target, photo_backup_zip, "zip")
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["photos"] == {"restored": int(matching), "duplicates": 0}
+    assert report["skipped_photos"] == ([] if matching else [
+        {"id": photo["id"], "reason": "照片文件与现有文件冲突"},
+    ])
+    for path, (content, previous_stat) in before.items():
+        assert path.read_bytes() == content
+        current_stat = path.stat()
+        assert current_stat.st_ino == previous_stat.st_ino
+        assert current_stat.st_mtime_ns == previous_stat.st_mtime_ns
+
+
+def test_csv_import_rejects_unclosed_quote_in_header(client, valid_csv_row):
+    content = '"' + ",".join(CSV_HEADER) + "\n" + ",".join(valid_csv_row) + "\n"
+    response = client.post("/api/import/observations.csv", files={
+        "file": ("observations.csv", content.encode("utf-8"), "text/csv"),
+    })
+    assert response.status_code == 400, response.text
+    assert "CSV 表头格式错误" in response.json()["detail"]
+
+
+def test_csv_import_skips_blank_line(client, valid_csv_row):
+    other_row = valid_csv_row.copy()
+    other_row[CSV_HEADER.index("location_name")] = "另一公园"
+    response = client.post("/api/import/observations.csv", files=csv_upload(valid_csv_row, [], other_row))
+    assert response.status_code == 200, response.text
+    assert response.json()["imported"] == 2
+    assert response.json()["failures"] == []
+
+
+def test_csv_import_reuses_existing_trip(client, valid_csv_row):
+    trip = client.post("/api/trips", json={
+        "title": "晨间巡访", "date": "2026-12-03", "location_name": "公园",
+    })
+    assert trip.status_code == 201, trip.text
+    valid_csv_row[CSV_HEADER.index("trip_title")] = trip.json()["title"]
+    response = client.post("/api/import/observations.csv", files=csv_upload(valid_csv_row))
+    assert response.status_code == 200, response.text
+    assert response.json()["created_trips"] == 0
+    observation, = client.get("/api/observations").json()["items"]
+    assert observation["trip_id"] == trip.json()["id"]
+
+
+def test_photo_upload_rejects_more_captions_than_files(client, observation_data):
+    observation = client.post("/api/observations", json=observation_data)
+    assert observation.status_code == 201, observation.text
+    url = f"/api/observations/{observation.json()['id']}/photos"
+    response = client.post(
+        url, files={"files": ("a.png", image_bytes(), "image/png")}, data={"caption": ["一", "二"]},
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "照片说明数量不能超过照片数量"
+    assert client.get(url).json() == []
+
+
+def test_observation_duplicate_check_with_blank_location(client, observation_data):
+    observation = client.post("/api/observations", json=observation_data)
+    assert observation.status_code == 201, observation.text
+    response = client.get("/api/observations/duplicates", params={
+        "species_id": observation_data["species_id"],
+        "observed_at": observation_data["observed_at"],
+        "location_name": "   ",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+
+def test_observation_duplicate_check_rejects_date_overflow(client, observation_data):
+    response = client.get("/api/observations/duplicates", params={
+        "species_id": observation_data["species_id"],
+        "observed_at": "9999-12-31T23:59:59.999999Z",
+        "location_name": observation_data["location_name"],
+    })
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "日期超出支持范围"
+
+
+@pytest.fixture
+def built_frontend_client(engine, tmp_path):
+    if not (DIST_DIR / "index.html").is_file():
+        pytest.skip("Build frontend/dist with npm run build to run these integration tests")
+    with TestClient(create_app(engine, DIST_DIR, tmp_path / "uploads")) as client:
+        yield client
+
+
+def test_built_frontend_redirects_legacy_favicon(built_frontend_client):
+    response = built_frontend_client.get("/favicon.ico", follow_redirects=False)
+    assert response.status_code == 307
+    assert response.headers["location"] == "/favicon.svg"
+    assert built_frontend_client.get("/favicon.svg").status_code == 200
+
+
+def test_built_frontend_only_falls_back_for_html_navigation(built_frontend_client):
+    for path in ("/api/does-not-exist", "/observations"):
+        response = built_frontend_client.get(path, headers={"Accept": "application/json"})
+        assert response.status_code == 404
+        assert response.headers["content-type"].split(";")[0] == "application/json"
+
+    response = built_frontend_client.get("/observations", headers={"Accept": "text/html"})
+    assert response.status_code == 200
+    assert "<!doctype html>" in response.text.lower()
+
+
+def test_zip_backup_rolls_back_when_second_photo_fails_crc(
+    client, observation_data, restore_target,
+):
+    species = client.post("/api/species", json={
+        "name_zh": "备份测试物种", "name_en": "Backup Test Bird",
+        "scientific_name": "Avis exemplaris", "group": "bird",
+    })
+    assert species.status_code == 201, species.text
+    observation = client.post("/api/observations", json={
+        **observation_data, "species_id": species.json()["id"],
+    })
+    assert observation.status_code == 201, observation.text
+    response = client.post(
+        f"/api/observations/{observation.json()['id']}/photos",
+        files=[
+            ("files", ("first.png", image_bytes(), "image/png")),
+            ("files", ("second.png", image_bytes(), "image/png")),
+        ],
+    )
+    assert response.status_code == 201, response.text
+    exported = client.get("/api/export/backup.zip")
+    assert exported.status_code == 200, exported.text
+    with ZipFile(BytesIO(exported.content)) as archive:
+        backup = json.loads(archive.read("backup.json"))
+    _, second = backup["photos"]
+
+    # The rewrite uses ZIP_STORED. Locate the second original by its local header
+    # since its image bytes are identical to the first original.
+    payload = bytearray(rewrite_photo_zip(exported.content, backup))
+    with ZipFile(BytesIO(payload)) as archive:
+        entry = archive.getinfo(f"uploads/{second['file_path']}")
+        assert entry.compress_type == ZIP_STORED
+    name_length, extra_length = unpack_from("<HH", payload, entry.header_offset + 26)
+    payload[entry.header_offset + 30 + name_length + extra_length + 10] ^= 0xFF
+
+    target, upload_dir = restore_target
+    response = import_backup(target, bytes(payload), "zip")
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "ZIP 备份损坏或缺少 backup.json"
+    with Session(target.app.state.database_engine) as db:
+        assert db.scalar(select(func.count()).select_from(Species)) == 251
+        assert db.scalar(select(func.count()).select_from(Observation)) == 0
+        assert db.scalar(select(func.count()).select_from(Photo)) == 0
+    assert not any(path.is_file() for path in upload_dir.rglob("*"))
+
+
+def test_zip_backup_skips_photo_path_with_null_byte(photo_backup_zip, photo_backup, restore_target):
+    target, upload_dir = restore_target
+    photo, = photo_backup["photos"]
+    photo["file_path"] = "a\x00b.jpg"
+    payload = rewrite_photo_zip(photo_backup_zip, photo_backup)
+    response = import_backup(target, payload, "zip")
+    assert response.status_code == 200, response.text
+    assert response.json()["skipped_photos"] == [{"id": photo["id"], "reason": "照片路径无效"}]
+    assert not any(path.is_file() for path in upload_dir.rglob("*"))
+
+
+def test_zip_backup_skips_photo_when_original_path_is_directory(
+    photo_backup_zip, photo_backup, restore_target,
+):
+    target, upload_dir = restore_target
+    photo, = photo_backup["photos"]
+    destination = upload_dir / photo["file_path"]
+    destination.mkdir(parents=True)
+
+    response = import_backup(target, photo_backup_zip, "zip")
+    assert response.status_code == 200, response.text
+    assert response.json()["skipped_photos"] == [
+        {"id": photo["id"], "reason": "原图或缩略图路径冲突"},
+    ]
+    assert destination.is_dir()
+
+
+def test_zip_export_continues_when_photo_disappears_before_open(client, photo_backup, monkeypatch):
+    photo, = photo_backup["photos"]
+    path = client.app.state.upload_dir.resolve() / photo["file_path"]
+    assert path.is_file()
+    original_open = Path.open
+
+    def open_with_missing_photo(self, *args, **kwargs):
+        if self == path:
+            raise FileNotFoundError(self)
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_with_missing_photo)
+    response = client.get("/api/export/backup.zip")
+    assert response.status_code == 200, response.text
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert set(archive.namelist()) == {"backup.json", f"uploads/{photo['thumb_path']}"}
+        assert archive.testzip() is None
+
+
+def test_tokyo_now_returns_aware_datetime():
+    now = tokyo_now()
+    assert isinstance(now, datetime)
+    assert now.utcoffset() is not None
+    assert now.tzinfo.key == "Asia/Tokyo"

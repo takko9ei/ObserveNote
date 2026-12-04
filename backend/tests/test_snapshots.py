@@ -88,3 +88,18 @@ def test_snapshot_failure_logs_warning_and_startup_continues(
 
     assert "simulated snapshot I/O failure" in caplog.text
     assert list((database_path.parent / "snapshots").iterdir()) == []
+
+
+def test_snapshot_skips_symlink_directory(database_path, tmp_path, caplog):
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    link = tmp_path / "snapshots"
+    link.symlink_to(destination, target_is_directory=True)
+
+    with caplog.at_level(logging.WARNING, logger="app.snapshots"):
+        create_database_snapshot(database_path, link)
+
+    warning, = [record for record in caplog.records if record.name == "app.snapshots"]
+    assert warning.levelno == logging.WARNING
+    assert "symlink" in warning.getMessage()
+    assert list(destination.iterdir()) == []
