@@ -439,3 +439,14 @@
 
 - 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `vitest run` 通过 51 项；`npm run build` 通过。
 - 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据。
+
+## 2026-12-04 · 维护轮次：代码与测试第二轮审计（立项 M-11）
+
+- 审计轮换第 5 面「代码与测试」第二轮：前端 16 个源码模块逐一核对测试覆盖（静态核对 + 测试用例清点，运行库未动）。App.test.tsx 20 项覆盖物种/地点联想、重复检查、筛选分页、导航焦点与标题；TripPages 覆盖 allTrips 多页循环（page=1 total 101 + page=2）；ObservationMap 覆盖 mapObservations 多页拉取与 CoordinatePicker 点击选点/拖动标记/经度回绕（181 → -179）/键入编辑/移除标记；Dashboard/YearReport 覆盖 StatsViews（月度图、类群分布、Top 榜）；DataPage 覆盖导出失败两种提示（404 与网络失败）；网络失败提示「无法连接服务器，请检查网络后重试。」与 404 提示「请求失败（404），请稍后重试。」、重试按钮均有回归测试。无独立测试文件的模块（SpeciesPicker、LocationPicker、CoordinatePicker、StatsViews、api.ts、leafletMap.ts、recordView.tsx）均经 App 集成测试或直接测试覆盖；main.tsx 入口文件除外，属可接受缺口（与 M-08 结论一致）。
+- 唯一缺口：api.ts requestResponse 的 422 分支（`输入内容有误，请检查日期、必填项或数值范围。`）无测试触发过 422 响应。属回归覆盖缺口，无行为缺陷——分支为单行友好提示，表单已有客户端校验（必填/数值范围），422 仅在边缘情况出现。已立项 M-11（待办，测试补强轮：补一个 422 响应的回归测试，零业务代码改动），留待窗口结束汇总时向 Li 汇报为剩余 backlog。
+- 后端覆盖率复核：`pytest --cov=app` 99.7%（995/998，仅剩 seed.py:23-25 CLI 入口），与 M-08 验收时一致，无退化。
+
+### 验证
+
+- 后端 `pytest -q -W error --cov=app` 通过 96 项、0 warnings；前端 `vitest run` 通过 51 项；`npm run build` 通过（JS 461.70KB，gzip 142.06KB，与上一轮一致）。
+- 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据；今日快照 observenote-20261204-002014.db 已存在。
