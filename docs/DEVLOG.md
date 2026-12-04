@@ -389,3 +389,16 @@
 
 - 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `vitest run` 通过 48 项；`npm run build` 通过。
 - 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据。
+
+## 2026-12-04 · 维护轮次：可访问性第二轮审计（焦点管理与键盘流）
+
+- 审计轮换第 3 面「可访问性」第二轮深挖：SPA 路由切换时的焦点管理、跳过链接、各页标题、原生表单校验焦点、运行期动效。探针 hidden_files/a11y2-probe.py + 临时实例 a11y2-server.py（/tmp/a11y2-check，临时库 + 种子，运行库未动），Playwright 无头 Chromium 1280×900。
+- 真实问题（已立项 M-09）：路由切换后焦点滞留导航链接——/species 下滚 1500px 后鼠标点「地图」，scrollY 回 0 但 document.activeElement 仍是「地图」导航链接；键盘 Enter 导航同样滞留（焦点停在「出行」链接）。8 条路由 document.title 全部恒为「ObserveNote」，代码中无任何 document.title 设置；h1/main 均无 tabindex，焦点管理无着落点。全站无跳过链接，Tab 走查品牌→主题选择→9 个导航链接共 12 次才进 main。
+- 已验证无问题：新建观察表单留空地点提交时，浏览器原生校验正确把焦点移到 location_name（valueMissing=true）；运行期全站零 transition/animation，prefers-reduced-motion 无需处理；路由切换后 scrollY 1500→0 自动回顶。
+- 修复方向（M-09）：路由切换时把焦点移到 h1（tabIndex=-1）并按路由设 document.title（如「地图 · ObserveNote」），header 首位加「跳到主要内容」跳过链接；附 vitest 回归测试。
+- 本轮未派发：nessie-pet 的 Codex（r3-sprite，PID 15748/15788）在跑中，按全局单 Codex 规则只做审计、不派发；M-09 留待下一轮 Codex 空闲时派发。
+
+### 验证
+
+- 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `vitest run` 通过 48 项；`npm run build` 通过。
+- 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据；今日快照 observenote-20261204-002014.db 已存在。
