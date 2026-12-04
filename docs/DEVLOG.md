@@ -421,3 +421,9 @@
 
 - 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `vitest run` 通过 51 项；`npm run build` 通过。
 - 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据；今日快照 observenote-20261204-002014.db 已存在；uploads/ 仅 .gitkeep。
+
+## 2026-12-04 · M-10 前端开发依赖安全更新
+
+- 将 Vitest 声明从 `^3.0.0` 更新为 `^4.1.12`（npm 上最新的 4.x 稳定版），锁定的 Vitest 和 `@vitest/mocker` 均从 3.2.7 升至 4.1.12。Vitest 4 已移除对 tinypool 的依赖，锁文件中的 tinypool 1.1.1 随之移除。Vite 6.4.6 与现有测试配置兼容，无需迁移测试用例。
+- 使用 OSV `/v1/querybatch` 按 npm 包名和版本复查新旧锁文件。升级前 209 个包版本组合重现原有 5 条命中，升级后 201 个包版本组合零命中，原 5 条全部消除且无新增高危命中。
+- `npm ci --no-audit` 安装成功。后端 `pytest -q -W error` 通过 96 项，使用临时数据库和上传目录。前端 `npx vitest run` 通过 8 个文件、51 项测试，`npm run build` 通过。
