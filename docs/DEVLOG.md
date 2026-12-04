@@ -374,3 +374,18 @@
 
 - 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `npm test` 通过 48 项；`npm run build` 通过。
 - 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据；今日快照 observenote-20261204-002014.db 已存在。
+
+## 2026-12-04 · 维护轮次：移动端审计（前端体验第二轮）
+
+- 审计轮换第 2 面「前端体验」第二轮：移动端视口深挖（S8 移动端走查之后，M-02/M-05 改动了提示与联想交互，需复核）。探针 hidden_files/mobile-probe.py、mobile-probe2.py，临时实例 /tmp/mobile-check（临时库 + 演示数据 3 Trip/9 观察/3 照片），运行库未动。
+- 390×844 视口实测 10 页（统计/观察列表/新建观察/物种/地图/照片墙/出行/生命清单/数据/年报）：全部无横向溢出（scrollWidth=390）、无超宽元素、viewport 为 width=device-width, initial-scale=1.0、每页唯一 H1。
+- M-02 回归在移动端真实生效：统计接口失败时出现 role="alert"「无法连接服务器，请检查网络后重试。」+「重试」按钮，点击重试后提示消失、统计数字加载；数据页导出请求失败时 role="alert" 同文提示，恢复后再次导出无错误提示。
+- 新建观察表单：物种输入框不溢出，输入「麻雀」防抖后出现 2 个候选（山麻雀、麻雀），点击可选中；提交按钮 96×44，位于长表单下方（首屏不可见属正常，需滚动）。
+- 地图页：缩放按钮 44×44、9 个标记、点标记弹出观察摘要。
+- 小于 24px 的可点目标仅两处：行内地点链接高 22px（WCAG 2.2 行内例外）、Leaflet 自带署名链接 51×14（第三方控件），均不立项。
+- 探针写法失误两处已修正：初版导出路由写成 /api/observations/export*（实际为 /api/export/*），候选列表选择器误用 [role=listbox]（实际为 ul[aria-label="候选物种"]）；结论以补测 mobile-probe2.py 为准。
+
+### 验证
+
+- 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `vitest run` 通过 48 项；`npm run build` 通过。
+- 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据。
