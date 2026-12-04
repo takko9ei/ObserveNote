@@ -342,3 +342,10 @@
 - 后端 `pytest -q` 通过 77 项，前端 `npm test` 通过 48 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
 - 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据。
 
+## 2026-12-04 · M-06 Pillow 安全更新
+
+- 将 `backend/requirements.txt` 中的 Pillow 版本范围从 `pillow>=12,<13` 改为 `pillow>=13,<14`。现有环境和全新安装均解析到 Pillow 13.0.0。
+- `pip-audit` 对照：PM 的升级前报告记录 Pillow 12.3.0 有 42 条已知漏洞。本次审计全新环境的 27 个包，Pillow 13.0.0 为 0 条，其余 12 条均来自虚拟环境自带的 pip 24.0。pip 是安装工具，项目未将其列为依赖，应用运行时也不使用它。
+- 后端 `pytest -q -W error` 两次均为 77 passed、0 warnings。现有虚拟环境使用 pillow-heif 1.8.1，全新环境按现有约束解析到 1.9.0。临时虚拟环境已删除。
+- 照片 API 冒烟 4 项通过，使用临时应用实例、SQLite 库及上传目录。JPEG 原图下载内容与上传一致，WebP 缩略图为 400 × 100；HEIC 转存为可下载的 JPEG，WebP 缩略图为 400 × 200；非图片上传返回 HTTP 400。验证未访问运行库及运行上传目录。
+- 前端 Vitest 8 个测试文件共 48 项通过，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
