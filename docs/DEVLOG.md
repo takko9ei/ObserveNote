@@ -360,3 +360,17 @@
 - `pytest --cov=app --cov-report=term-missing` 通过 96 项。后端行覆盖率从 97%（998 行中 26 行未覆盖）提升至 99.7%（995/998，终端取整显示为 99%）。
 - 仅剩 `app/seed.py:23–25` 未覆盖。这 3 行是 CLI 入口，使用默认数据库引擎。`import_species` 本体已有覆盖。
 - 前端 `vitest run` 通过 8 个文件中的 48 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
+
+## 2026-12-04 · 维护轮次：EXIF 与上传文件名审计（数据安全第二轮）
+
+- 审计轮换第 1 面「数据安全」第二轮深挖：照片原图的 EXIF 处理与上传文件名安全（此前审计未覆盖的角度）。探针 hidden_files/exif-probe.py，临时库/临时上传目录，运行库未动，9/9 通过。
+- E1：带 EXIF 的 JPEG（Orientation=6、GPS 35.6/139.7、描述、拍摄时间）上传后，原图字节与上传完全一致、完整 EXIF 保留并可经 /uploads/ 取回；缩略图重编码为 WebP、EXIF 项数为 0、尺寸 300x400（Orientation 6 转置正确）。
+- E2/E3：PNG 的 eXIf 块、WebP 的 EXIF 同样随原图字节原样保留。
+- E4：上传文件名 `../../evil.jpg`、`a/b/c.jpg`、`..\evil.jpg` 均被 uuid hex 文件名替代；临时目录内无文件逃出 uploads/。
+- HEIC：代码阅读证据——转存 JPEG 时 `image.save(jpeg, format="JPEG", quality=95)` 未传 exif 参数，按构造去 EXIF；无含 EXIF 的 HEIC 样本可实测。
+- 结论：单用户个人应用、无分享/公开服务，原图保留 EXIF 是个人档案的合理行为（摄影者需要 EXIF），不立项；缩略图去 EXIF 且方向正确。结论已记入 MAINTENANCE.md「已核实无问题」。
+
+### 验证
+
+- 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `npm test` 通过 48 项；`npm run build` 通过。
+- 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据；今日快照 observenote-20261204-002014.db 已存在。
