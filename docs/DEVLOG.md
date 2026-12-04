@@ -328,3 +328,17 @@
 
 - 后端 `pytest -q` 通过 77 项，前端 `npm test` 通过 48 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
 - 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据。
+
+## 2026-12-04 · 文档与运行审计（M-06 立项、M-07 已修）
+
+- 维护轮换第 6 面取证：全新 clone /tmp/doc-run-check，按 README 生产步骤从零跑通——venv + pip install + npm ci + build；pytest 77、vitest 48、build 通过；生产服务器冒烟：/ 200、/docs 200、物种 251、观察创建、照片上传 201、ZIP 备份含原图+缩略图、CSV 导出带 BOM；重启后快照生成；无 dist 时 /api 正常、/ 404（符合设计）；`python -m app.seed` 在已有库上两次均为 0 新增；演示脚本 --database/--uploads 首次 3 Trip/9 观察/3 照片、二次 0 新增；快照目录为 symlink 时启动继续并记 warning、不写快照。
+- README 事实核对全部通过：种子 251（鸟 200、昆虫 11、哺乳/两栖爬行/植物/菌类各 10）；照片 10MB、JPG/PNG/WebP/HEIC、缩略图最长边 400px WebP；年报范围 2000–2100；快照「同日一份、保留 7 份」与代码一致；PLAN.md 链接有效。
+- 真实问题 1 项：pip-audit 报告 Pillow 12.3.0 有 40 余条已知漏洞、全部在 13.0.0 修复，而 requirements.txt 的 `pillow>=12,<13` 把修复挡在门外；应用用 Pillow 解码用户上传图片，JPEG/PNG 解码路径可达。立项 M-06（见 MAINTENANCE.md），PM 预验证：全新 venv 装 pillow 13.0.0 + pillow-heif 1.8.1 正常；全新 clone 的 venv 就地升级后 pytest 77 全过（含 HEIC 测试）。
+- 真实缺口 1 项：README 全文无测试说明（仅一处 `npm run dev`）。M-07 已修：README 补「测试」一节（后端 `python -m pytest`、前端 `npm test` + `npm run build`），PM 直接提交。
+- 未立项：首次 `npm ci` 出现一次性损坏（23 个 0 字节文件，含 jsdom 3 个 impl 文件，导致 vitest exit 1、0 测试运行）；删 node_modules 重装后恢复、vitest 48 通过，属环境偶发、非仓库问题。npm audit 因本机 registry 策略被拒未能执行，改用 OSV API 查询：leaflet 1.9.4、react/react-dom 19.3.1、react-router-dom 7.18.7、vite 6.4.6、vitest 3.2.7、jsdom 26.1.0、typescript 5.9.3、@vitejs/plugin-react 4.7.0 全部 clean。venv 自带 pip 24.0 的 pip-audit 报告属安装工具自身、不触及运行时，不立项。
+
+### 验证
+
+- 后端 `pytest -q` 通过 77 项，前端 `npm test` 通过 48 项，`npm run build` 通过 TypeScript 检查和 Vite 生产构建。
+- 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据。
+

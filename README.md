@@ -146,6 +146,23 @@ ZIP 备份中的 `backup.json` 包含全部物种（含自定义物种）、出�
 
 恢复 ZIP 时会将照片文件写入目标服务器的上传目录并关联到对应观察。也可继续上传旧版 JSON 备份，恢复时会检查上传目录中是否已有对应原图和缩略图。缺失文件或路径冲突时，报告会列出跳过的照片及原因。
 
+## 测试
+
+后端测试（pytest，覆盖 API、照片、导入导出与快照等；测试一律用临时库，不碰运行数据库）：
+
+```bash
+cd backend
+python -m pytest
+```
+
+前端测试（vitest）与类型检查 + 构建：
+
+```bash
+cd frontend
+npm test
+npm run build
+```
+
 ## 开发计划
 
 见 [docs/PLAN.md](docs/PLAN.md)。
