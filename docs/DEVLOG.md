@@ -409,3 +409,15 @@
 - 页面原先沿用入口 HTML 的固定标题。现在按路由设置「页名 · ObserveNote」，物种详情加载中文名后更新标题。
 - 页眉原先缺少直达正文的入口。现在首个可 Tab 到达的元素为「跳到主要内容」，获焦时显示，激活后将焦点移到 `main`。
 - 验证通过：后端 pytest 96 项，前端 Vitest 51 项，`npm run build` 通过。新增回归覆盖首次加载、pathname 导航、仅改筛选参数、异步物种详情以及跳过链接的焦点行为。
+
+## 2026-12-04 · 维护轮次：依赖安全与快照保留审计（文档与运行第二轮）
+
+- 审计轮换第 6 面「文档与运行」第二轮：依赖安全复查 + 快照保留策略实测。探针 hidden_files/snap-probe.py（临时目录 + 临时库，运行库未动），8/8 通过：快照目录含非匹配文件/同名目录/符号链接快照文件时不崩溃、不误删、异常项不计入保留数；9 份旧快照 + 当日已有一份时调用后只保留最近 7 份且当日不重复建快照；结论与 test_snapshots.py 的 test_eighth_snapshot_prunes_only_oldest_matching_file 回归测试一致。
+- pip-audit 2.10.1（全新 venv /tmp/audit-venv）查 backend/requirements.txt：0 漏洞，M-06 的 Pillow 13 升级后无新公告。
+- npm audit 仍被本机 registry 策略拒绝（POST /-/npm/v1/security/audits/quick 403 policy_denied，与 M-06 轮相同，非代码问题）；npx 安装 @google/osv-scanner 也被同一 registry 拒（404 not in this registry）。改走 OSV API（api.osv.dev/v1/querybatch）直查 package-lock.json 208 个包：5 条命中，全部在 vitest 3.2.7 族——vitest/@vitest/mocker GHSA-82fw-gwwq-j7x9（dev server WebSocket 路径遍历/任意文件读，修于 4.1.11/5.0.0-rc.2）、GHSA-qxg6-89mg-rqv8（未鉴权 mock 注册代码注入，修于 4.1.12/5.0.3）、tinypool 1.1.1 GHSA-5gmw-xhrv-c9v3 / GHSA-85c8-ppgw-ccpr（原型污染→RCE，修于 2.1.1/2.1.2）。均为 devDependencies，生产依赖（leaflet/react/react-dom/react-router-dom）零命中；不影响已部署的 FastAPI 单进程服务，实际风险低。
+- 真实问题立项 M-10：vitest 升级消除 5 条开发依赖漏洞（Node v24.22.1 满足 vitest 4 的 Node ≥20 要求）。本轮未派发：nessie-pet 的 Codex（r8，PID 23874/23875）在跑中，按全局单 Codex 规则只做审计、不派发；M-10 留待下一轮 Codex 空闲时按工单 hidden_files/ticket-m10.md 派发。
+
+### 验证
+
+- 后端 `pytest -q -W error` 通过 96 项、0 warnings；前端 `vitest run` 通过 51 项；`npm run build` 通过。
+- 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据；今日快照 observenote-20261204-002014.db 已存在；uploads/ 仅 .gitkeep。
