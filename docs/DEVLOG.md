@@ -450,3 +450,16 @@
 
 - 后端 `pytest -q -W error --cov=app` 通过 96 项、0 warnings；前端 `vitest run` 通过 51 项；`npm run build` 通过（JS 461.70KB，gzip 142.06KB，与上一轮一致）。
 - 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据；今日快照 observenote-20261204-002014.db 已存在。
+
+## 2026-12-05 · 维护窗口收尾（2026-12-03 23:04 → 2026-12-04 23:04）
+
+- 窗口结束后的第一轮（2026-12-05 00:14）做全量回归：全新 clone 到 /tmp/closeout-check（提交 0603df3），按 README 从零跑通——venv + pip install、npm ci + build（JS 461.70KB，gzip 142.06KB，与上一轮一致）。
+- 全量测试：后端 `pytest -q -W error` 96 passed、0 warnings；前端 `vitest run` 51 passed；`npm run build` 通过。
+- 生产模式冒烟（探针 hidden_files/closeout-smoke.py，clone 自身临时库/临时上传目录，运行库未动）：24/24 通过——首页/物种 251/日文名 スズメ 搜到麻雀/观察创建 201/照片上传 201 与原图+缩略图可取/统计总数 1/地点库含洗足池/年报 2026 总数 1/CSV 导出带 BOM/ZIP 备份含照片/8 条 SPA 路由 200/重启后快照生成/清空库后 ZIP 恢复（观察恢复 1，恢复后照片可下载、物种仍 251）。探针初版 4 处写法失误已修正（物种接口返回列表非分页对象、POST 缺 Content-Type: application/json、照片字段为 file_url/thumb_url、备份/恢复路由为 /api/export/backup.zip 与 /api/import/backup.zip、恢复报告键为 observations.restored），结论以修正后 24/24 为准。
+- 运行库只读核查：物种 251、观察 0、照片 0、Trip 0，integrity ok，未动用户数据。
+
+### 验证
+
+- 全新 clone 回归：pytest 96、vitest 51、build 通过；生产冒烟 24/24。
+- 维护窗口 24 小时共 16 轮：backlog M-01~M-10 全部完成并验收（M-01 快照、M-02 失败提示、M-03/M-08 回归覆盖、M-04 弃用警告、M-05/M-09 可访问性、M-06 Pillow 安全更新、M-07 README 测试说明、M-10 vitest 4 安全更新）；审计轮换 6 个面各完成两轮深挖，性能（1 万条规模）与移动端、可访问性、文档与运行、代码与测试、数据安全均无新的真实问题。唯一剩余 backlog：M-11（api.ts 422 分支回归测试缺口，无行为缺陷），留待 Li 决定是否续期后处理。
+- 本轮后维护 cron observenote-maintenance-cycle 已停用（enabled=false），跟踪项保持 active，等待 Li 决定是否续期。
