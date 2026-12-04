@@ -1,5 +1,5 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, matchRoutes, Navigate, NavLink, useLocation, useNavigate, useParams, useRoutes, useSearchParams } from 'react-router-dom'
 import { api, speciesGroups, type Observation, type ObservationSummary, type SpeciesSummary } from './api'
 import ThemeSelect from './ThemeSelect'
 import Dashboard from './Dashboard'
@@ -69,7 +69,7 @@ function ObservationList() {
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   return (
     <>
-      <div className="heading"><h1>观察记录</h1><Link className="button" to="/observations/new">新建观察</Link></div>
+      <div className="heading"><h1 tabIndex={-1}>观察记录</h1><Link className="button" to="/observations/new">新建观察</Link></div>
       <div className="fields">
         <label>关键词
           <input type="search" value={q} placeholder="搜索物种、地点或备注"
@@ -139,7 +139,7 @@ function SpeciesList() {
   const load = useCallback(() => api.species(query, group), [query, group])
   const { data, error, retry } = useRequest(load)
   return <>
-    <h1>物种</h1>
+    <h1 tabIndex={-1}>物种</h1>
     <div className="fields">
       <label>物种名称
         <input type="search" value={query} placeholder="搜索中文名、英文名、学名或日文名"
@@ -177,7 +177,7 @@ function SpeciesDetail() {
 
   return <>
     <Link to="/species">返回物种列表</Link>
-    <h1>{data.name_zh}</h1>
+    <h1 tabIndex={-1}>{data.name_zh}</h1>
     <dl className="details">
       <dt>编号</dt><dd>{data.id}</dd>
       <dt>类群</dt><dd>{groupName(data.group)}</dd>
@@ -223,7 +223,7 @@ function ObservationDetail({ id }: { id: string }) {
   if (!data) return <Status error={error} retry={retry} />
   return <>
     <Link to="/observations">返回观察列表</Link>
-    <h1>观察详情</h1>
+    <h1 tabIndex={-1}>观察详情</h1>
     <dl className="details">
       <dt>编号</dt><dd>{data.id}</dd>
       <dt>物种</dt><dd><Link to={`/species/${data.species.id}`}><Names species={data.species} /></Link></dd>
@@ -318,7 +318,7 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
   const cancel = observation ? `/observations/${observation.id}` : initialTripId ? `/trips/${initialTripId}` : '/observations'
   return <>
     <Link to={cancel}>返回</Link>
-    <h1>{observation ? '编辑观察' : '新建观察'}</h1>
+    <h1 tabIndex={-1}>{observation ? '编辑观察' : '新建观察'}</h1>
     <SpeciesPicker selected={selected} onSelect={setSelected} />
     <form onSubmit={submit}>
       <div className="fields">
@@ -385,45 +385,85 @@ function ObservationRoute({ edit = false }: { edit?: boolean }) {
 function MapPage() {
   const { data, error, retry } = useMapObservations()
   return <>
-    <h1>地图</h1>
+    <h1 tabIndex={-1}>地图</h1>
     {data ? <ObservationMap observations={data} /> : <Status error={error} retry={retry} />}
   </>
 }
 
 export default function App() {
-  const { search } = useLocation()
+  const location = useLocation()
+  const { pathname, search } = location
   const params = new URLSearchParams(search)
   const legacyFilters = ['q', 'location', 'group', 'date_from', 'date_to', 'page'].some((key) => params.has(key))
+  const routes = [
+    { path: '/', title: '统计', element: legacyFilters
+      ? <Navigate replace to={'/observations' + search} /> : <Dashboard /> },
+    { path: '/observations', title: '观察记录', element: <ObservationList /> },
+    { path: '/map', title: '地图', element: <MapPage /> },
+    { path: '/photos', title: '照片墙', element: <PhotoWall /> },
+    { path: '/data', title: '数据', element: <DataPage /> },
+    { path: '/reports/year', title: '年度报告', element: <YearReport /> },
+    { path: '/species', title: '物种', element: <SpeciesList /> },
+    { path: '/species/:id', title: '物种详情', element: <SpeciesDetail key={pathname} /> },
+    { path: '/trips', title: '出行', element: <TripList /> },
+    { path: '/trips/new', title: '新建出行', element: <TripRoute edit /> },
+    { path: '/trips/:id', title: '出行详情', element: <TripRoute /> },
+    { path: '/trips/:id/edit', title: '编辑出行', element: <TripRoute edit /> },
+    { path: '/lifelist', title: '生命清单', element: <LifeList /> },
+    { path: '/observations/new', title: '新建观察', element: <NewObservation /> },
+    { path: '/observations/:id', title: '观察详情', element: <ObservationRoute /> },
+    { path: '/observations/:id/edit', title: '编辑观察', element: <ObservationRoute edit /> },
+    { path: '*', title: '页面不存在', element: <><h1 tabIndex={-1}>页面不存在</h1><Link to="/observations">返回观察列表</Link></> },
+  ]
+  const currentRoute = matchRoutes(routes, location)![0].route
+  const legacyRedirect = currentRoute.path === '/' && legacyFilters
+  const content = useRoutes(routes)
+  const mainRef = useRef<HTMLElement>(null)
+  const previousPathname = useRef(legacyRedirect ? '/observations' : pathname)
+  const title = currentRoute.title
+  const useSpeciesName = currentRoute.path === '/species/:id'
+
+  useLayoutEffect(() => {
+    if (legacyRedirect) return
+    const main = mainRef.current!
+    const shouldFocus = previousPathname.current !== pathname
+    previousPathname.current = pathname
+    document.title = `${title} · ObserveNote`
+    if (!shouldFocus && !useSpeciesName) return
+
+    function updateHeading() {
+      const heading = main.querySelector('h1')
+      if (!heading) return false
+      const name = heading.textContent?.trim()
+      if (useSpeciesName && name) document.title = `${name} · ObserveNote`
+      if (shouldFocus) heading.focus({ preventScroll: true })
+      return true
+    }
+
+    if (updateHeading()) return
+    // Detail pages render their heading after the request completes.
+    const observer = new MutationObserver(() => {
+      if (updateHeading()) observer.disconnect()
+    })
+    observer.observe(main, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [legacyRedirect, pathname, title, useSpeciesName])
+
   return <>
-    <header><div className="topbar">
-      <Link className="brand" to="/">ObserveNote</Link>
-      <ThemeSelect />
-      <nav aria-label="主导航"><NavLink to="/" end>统计</NavLink><NavLink to="/observations">观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
-        <NavLink to="/photos">照片</NavLink><NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
-        <NavLink to="/data">数据</NavLink><NavLink to="/reports/year">年度报告</NavLink>
-      </nav>
-    </div></header>
-    <main>
-      <Routes>
-        <Route path="/" element={legacyFilters
-          ? <Navigate replace to={'/observations' + search} /> : <Dashboard />} />
-        <Route path="/observations" element={<ObservationList />} />
-        <Route path="/map" element={<MapPage />} />
-        <Route path="/photos" element={<PhotoWall />} />
-        <Route path="/data" element={<DataPage />} />
-        <Route path="/reports/year" element={<YearReport />} />
-        <Route path="/species" element={<SpeciesList />} />
-        <Route path="/species/:id" element={<SpeciesDetail />} />
-        <Route path="/trips" element={<TripList />} />
-        <Route path="/trips/new" element={<TripRoute edit />} />
-        <Route path="/trips/:id" element={<TripRoute />} />
-        <Route path="/trips/:id/edit" element={<TripRoute edit />} />
-        <Route path="/lifelist" element={<LifeList />} />
-        <Route path="/observations/new" element={<NewObservation />} />
-        <Route path="/observations/:id" element={<ObservationRoute />} />
-        <Route path="/observations/:id/edit" element={<ObservationRoute edit />} />
-        <Route path="*" element={<><h1>页面不存在</h1><Link to="/observations">返回观察列表</Link></>} />
-      </Routes>
-    </main>
+    <header>
+      <a className="skip-link" href="#main-content" onClick={(event) => {
+        event.preventDefault()
+        mainRef.current?.focus()
+      }}>跳到主要内容</a>
+      <div className="topbar">
+        <Link className="brand" to="/">ObserveNote</Link>
+        <ThemeSelect />
+        <nav aria-label="主导航"><NavLink to="/" end>统计</NavLink><NavLink to="/observations">观察</NavLink><NavLink to="/species">物种</NavLink><NavLink to="/map">地图</NavLink>
+          <NavLink to="/photos">照片</NavLink><NavLink to="/trips">出行</NavLink><NavLink to="/lifelist">生命清单</NavLink>
+          <NavLink to="/data">数据</NavLink><NavLink to="/reports/year">年度报告</NavLink>
+        </nav>
+      </div>
+    </header>
+    <main id="main-content" ref={mainRef} tabIndex={-1}>{content}</main>
   </>
 }

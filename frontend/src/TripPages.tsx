@@ -9,7 +9,7 @@ export function TripList() {
   const requested = Number(params.get('page'))
   const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1
   return <>
-    <div className="heading"><h1>出行</h1><Link className="button" to="/trips/new">新建出行</Link></div>
+    <div className="heading"><h1 tabIndex={-1}>出行</h1><Link className="button" to="/trips/new">新建出行</Link></div>
     <TripResults key={page} page={page} />
   </>
 }
@@ -65,7 +65,7 @@ function TripForm({ trip }: { trip?: Trip }) {
 
   return <>
     <Link to={cancel}>返回</Link>
-    <h1>{trip ? '编辑出行' : '新建出行'}</h1>
+    <h1 tabIndex={-1}>{trip ? '编辑出行' : '新建出行'}</h1>
     <form onSubmit={submit}>
       <label>名称<input name="title" defaultValue={trip?.title} required pattern=".*\S.*" title="请输入出行名称" /></label>
       <div className="fields">
@@ -154,7 +154,7 @@ function ChecklistHeading({ title, ready = true }: { title: string; ready?: bool
 
   return <>
     <div className="heading">
-      <h1>{title}</h1>
+      <h1 tabIndex={-1}>{title}</h1>
       {ready && <button className="no-print" type="button" onClick={() => window.print()}>打印</button>}
     </div>
     <p className="print-date">

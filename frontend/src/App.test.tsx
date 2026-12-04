@@ -37,6 +37,58 @@ function renderPage(path: string) {
   render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
 }
 
+test('sets route titles and focuses headings only after pathname navigation', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => json(
+    url.startsWith('/api/observations?') ? { items: [], total: 0, page: 1, page_size: 20 } : [],
+  )))
+  renderPage('/observations')
+
+  expect(document.title).toBe('观察记录 · ObserveNote')
+  expect(document.activeElement).toBe(document.body)
+
+  const search = screen.getByRole('searchbox', { name: '关键词' })
+  search.focus()
+  fireEvent.change(search, { target: { value: '麻雀' } })
+  expect(document.activeElement).toBe(search)
+
+  for (const name of ['地图', '物种']) {
+    const link = screen.getByRole('link', { name })
+    link.focus()
+    fireEvent.click(link)
+    expect(document.title).toBe(`${name} · ObserveNote`)
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name }))
+  }
+  await screen.findByText('没有符合条件的物种。')
+})
+
+test('focuses the species detail heading when its name loads', async () => {
+  let resolveDetail!: (response: ReturnType<typeof json>) => void
+  const detail = new Promise<ReturnType<typeof json>>((resolve) => { resolveDetail = resolve })
+  vi.stubGlobal('fetch', vi.fn((url: string) =>
+    url === '/api/species/1' ? detail : Promise.resolve(json([sparrow]))))
+  renderPage('/species')
+
+  fireEvent.click(await screen.findByRole('link', { name: /麻雀/ }))
+  expect(document.title).toBe('物种详情 · ObserveNote')
+
+  resolveDetail(json({ ...sparrow, first_observed_at: null, last_observed_at: null, observations: [] }))
+  const heading = await screen.findByRole('heading', { level: 1, name: '麻雀' })
+  expect(document.title).toBe('麻雀 · ObserveNote')
+  expect(document.activeElement).toBe(heading)
+})
+
+test('the first header link skips directly to main', () => {
+  renderPage('/missing')
+
+  const skipLink = screen.getByRole('link', { name: '跳到主要内容' })
+  const main = screen.getByRole('main')
+  expect(screen.getByRole('banner').firstElementChild).toBe(skipLink)
+  expect(skipLink.getAttribute('href')).toBe(`#${main.id}`)
+  skipLink.focus()
+  fireEvent.click(skipLink)
+  expect(document.activeElement).toBe(main)
+})
+
 test('searches Japanese names for suggestions and selects a species', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(json({ items: [], total: 0, page_size: 100 }))
     .mockResolvedValue(json([sparrow]))

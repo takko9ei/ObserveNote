@@ -81,7 +81,7 @@ export function PhotoWall() {
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   return <>
-    <h1>照片墙</h1>
+    <h1 tabIndex={-1}>照片墙</h1>
     <PhotoWallResults key={page} page={page} />
   </>
 }

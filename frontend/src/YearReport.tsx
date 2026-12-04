@@ -56,7 +56,7 @@ export default function YearReport() {
   const { data: years, error, retry } = useRequest(api.reportYears)
   return <>
     <div className="heading">
-      <h1>年度报告</h1>
+      <h1 tabIndex={-1}>年度报告</h1>
       <label>年份 <select value={year} disabled={!years} onChange={(event) => setYear(Number(event.target.value))}>
         {(years ?? [year]).map((option) => <option key={option} value={option}>{option} 年</option>)}
       </select></label>

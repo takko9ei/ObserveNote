@@ -29,6 +29,18 @@
 body { margin: 0; }
 a { color: var(--green); }
 header { background: var(--surface-muted); border-bottom: 1px solid var(--line); }
+.skip-link {
+  position: absolute;
+  inset-block-start: .5rem;
+  inset-inline-start: .5rem;
+  z-index: 1100;
+  padding: .55rem .95rem;
+  border: 1px solid var(--green);
+  border-radius: .4rem;
+  background: var(--page);
+  color: var(--green);
+}
+.skip-link:not(:focus) { clip-path: inset(50%); }
 .topbar, main { width: min(100% - 2rem, 52rem); margin-inline: auto; }
 .topbar, .heading, .actions, .pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; }
 .topbar, .heading { justify-content: space-between; }

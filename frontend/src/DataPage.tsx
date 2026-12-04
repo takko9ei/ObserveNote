@@ -100,7 +100,7 @@ export default function DataPage() {
   }
 
   return <>
-    <h1>数据</h1>
+    <h1 tabIndex={-1}>数据</h1>
     <section>
       <h2>导出</h2>
       <div className="actions">
