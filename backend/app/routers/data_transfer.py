@@ -1,5 +1,5 @@
 import csv
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import nullcontext
 from datetime import datetime
 from io import StringIO
@@ -255,9 +255,19 @@ def import_csv(file: Annotated[UploadFile, File()], db: Database) -> CsvReport:
     return report
 
 
-def observation_key(item: Observation | BackupObservation):
+def observation_key(item: Observation | BackupObservation, photos):
     observed_at = ObservationFields.normalize_timestamp(item.observed_at)
-    return item.species_id, observed_at, item.location_name, item.count
+    return (
+        item.species_id, observed_at, item.location_name, item.count, item.notes,
+        item.latitude, item.longitude, item.trip_id, photos,
+    )
+
+
+def photo_keys(photos):
+    by_observation = defaultdict(Counter)
+    for photo in photos:
+        by_observation[photo.observation_id][(photo.file_path, photo.thumb_path, photo.caption)] += 1
+    return {observation_id: frozenset(keys.items()) for observation_id, keys in by_observation.items()}
 
 
 def trip_key(item: Trip | TripRead):
@@ -268,13 +278,14 @@ def species_key(item: Species | SpeciesRead):
     return item.scientific_name, item.name_zh
 
 
-def restore_records(db: Session, model, records, key, count: RestoreCount) -> dict[int, int]:
+def restore_records(db: Session, model, records, key, count: RestoreCount, *, source_key=None) -> dict[int, int]:
     existing = {}
     for item in db.scalars(select(model).order_by(model.id)):
         existing.setdefault(key(item), item)
     ids = {}
+    source_key = source_key or key
     for item in records:
-        identity = key(item)
+        identity = source_key(item)
         if identity in existing:
             count.duplicates += 1
         else:
@@ -390,13 +401,19 @@ def restore_backup(
         observation.species_id = species_ids[observation.species_id]
         if observation.trip_id is not None:
             observation.trip_id = trip_ids[observation.trip_id]
+    stored_photos = db.scalars(select(Photo)).all()
+    # JSON imports can retry attachment recovery after the files are copied into place.
+    stored_keys = photo_keys(stored_photos) if archive is not None else {}
+    source_keys = photo_keys(data.photos) if archive is not None else {}
     observation_ids = restore_records(
-        db, Observation, data.observations, observation_key, report.observations,
+        db, Observation, data.observations,
+        lambda item: observation_key(item, stored_keys.get(item.id, frozenset())),
+        report.observations,
+        source_key=lambda item: observation_key(item, source_keys.get(item.id, frozenset())),
     )
 
     existing = {
-        (photo.file_path, photo.thumb_path): photo.observation_id
-        for photo in db.scalars(select(Photo))
+        (photo.file_path, photo.thumb_path): photo.observation_id for photo in stored_photos
     }
     used_paths = {path for pair in existing for path in pair}
     for photo in data.photos:

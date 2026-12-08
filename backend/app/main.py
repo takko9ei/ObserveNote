@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from pillow_heif import register_heif_opener
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 from starlette.staticfiles import StaticFiles
@@ -42,6 +42,12 @@ def create_app(database_engine=engine, dist_dir=DIST_DIR, upload_dir=UPLOAD_DIR)
             database_path = Path(database)
             create_database_snapshot(database_path, database_path.parent / "snapshots")
         Base.metadata.create_all(database_engine)
+        with database_engine.begin() as connection:
+            connection.execute(text("BEGIN IMMEDIATE"))
+            columns = connection.execute(text("PRAGMA table_info(observations)"))
+            if not any(column.name == "version" for column in columns):
+                connection.execute(text("ALTER TABLE observations ADD COLUMN version VARCHAR NOT NULL DEFAULT ''"))
+                connection.execute(text("UPDATE observations SET version = lower(hex(randomblob(16)))"))
         with Session(database_engine) as db:
             if db.scalar(select(Species.id).limit(1)) is None:
                 import_species(db)

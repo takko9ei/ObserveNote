@@ -73,7 +73,10 @@ def update_trip(trip_id: int, data: TripFields, db: Database):
 @router.delete("/{trip_id}", status_code=204)
 def delete_trip(trip_id: int, db: Database):
     # Clear the existing foreign key and delete the trip in the same transaction.
-    db.execute(update(Observation).where(Observation.trip_id == trip_id).values(trip_id=None))
+    db.execute(
+        update(Observation).where(Observation.trip_id == trip_id)
+        .values(trip_id=None, version=func.lower(func.hex(func.randomblob(16))))
+    )
     deleted_id = db.scalar(delete(Trip).where(Trip.id == trip_id).returning(Trip.id))
     if deleted_id is None:
         raise HTTPException(404, "未找到该出行")

@@ -14,6 +14,7 @@ afterEach(() => {
 })
 
 const observation: Observation = {
+  version: 'initial-version',
   id: 1, species_id: 1, observed_at: '2026-12-03T00:00:00Z', location_name: '上野公园',
   count: 3, latitude: 0, longitude: 0, notes: null, trip_id: null,
   species: { id: 1, name_zh: '麻雀', name_en: 'Eurasian Tree Sparrow', scientific_name: 'Passer montanus', group: 'bird' },

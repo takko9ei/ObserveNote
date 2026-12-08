@@ -50,6 +50,7 @@ export interface ObservationInput {
 
 export interface Observation extends ObservationInput {
   id: number
+  version: string
   species: SpeciesSummary & Pick<Species, 'group'>
 }
 
@@ -208,11 +209,11 @@ export const api = {
   duplicates: (query: string, signal: AbortSignal) =>
     request<ObservationSummary[]>('/observations/duplicates?' + query, { signal }),
   observation: (id: string) => request<Observation>('/observations/' + id),
-  save: (data: ObservationInput, id?: string) =>
-    request<Observation>(id ? '/observations/' + id : '/observations', {
-      method: id ? 'PUT' : 'POST',
+  save: (data: ObservationInput, record?: Pick<Observation, 'id' | 'version'>) =>
+    request<Observation>(record ? '/observations/' + record.id : '/observations', {
+      method: record ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body: JSON.stringify(record ? { ...data, version: record.version } : data),
     }),
   delete: (id: string) => request<void>('/observations/' + id, { method: 'DELETE' }),
   species: (q = '', group = '', limit?: number) => {

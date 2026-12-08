@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime, time
 from typing import Annotated
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -9,7 +10,7 @@ from sqlalchemy.orm import joinedload
 from ..db import Database
 from ..models import Observation, Photo, Species, Trip
 from ..photo_storage import delete_photo_files
-from ..schemas import ObservationFields, ObservationPage, ObservationRead, SpeciesObservation
+from ..schemas import ObservationFields, ObservationPage, ObservationRead, ObservationUpdate, SpeciesObservation
 from .species import match_names
 
 router = APIRouter(prefix="/observations", tags=["observations"])
@@ -115,13 +116,21 @@ def read_observation(observation_id: int, db: Database):
 
 
 @router.put("/{observation_id}", response_model=ObservationRead)
-def update_observation(observation_id: int, data: ObservationFields, db: Database):
+def update_observation(observation_id: int, data: ObservationUpdate, db: Database):
+    # Serialize the version check and write with other SQLite writers.
+    db.execute(text("BEGIN IMMEDIATE"))
     observation = get_observation(observation_id, db)
+    if observation.version != data.version:
+        raise HTTPException(409, "这条观察已被其他编辑修改。请先复制未保存的内容，再刷新页面查看最新版本。")
     validate_references(data, db)
-    for field, value in data.model_dump().items():
+    for field, value in data.model_dump(exclude={"version"}).items():
         setattr(observation, field, value)
+    observation.version = uuid4().hex
+    db.flush()
+    db.refresh(observation)
+    saved = ObservationRead.model_validate(observation)
     db.commit()
-    return observation
+    return saved
 
 
 @router.delete("/{observation_id}", status_code=204)

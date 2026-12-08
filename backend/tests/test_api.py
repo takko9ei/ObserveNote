@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from pillow_heif import from_pillow
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.db import make_engine
@@ -63,7 +63,7 @@ def test_observation_crud(client, observation_data):
 
     other = client.get("/api/species", params={"q": "苍鹭"}).json()[0]
     response = client.put(
-        url, json={**observation_data, "species_id": other["id"], "count": 5, "latitude": None}
+        url, json={**created, "species_id": other["id"], "count": 5, "latitude": None}
     )
     assert response.status_code == 200
     updated = response.json()
@@ -76,6 +76,47 @@ def test_observation_crud(client, observation_data):
     assert response.content == b""
     assert client.get(url).status_code == 404
     assert client.get("/api/observations").json()["total"] == 0
+
+
+def test_observation_rejects_stale_edits_until_second_client_rereads(client, observation_data):
+    created = client.post("/api/observations", json=observation_data).json()
+    url = f"/api/observations/{created['id']}"
+    second_client = TestClient(client.app)
+    first_view = client.get(url).json()
+    second_view = second_client.get(url).json()
+    assert first_view["version"] == second_view["version"]
+    assert second_client.put(url, json=observation_data).status_code == 422
+
+    response = client.put(url, json={**first_view, "notes": "A 的修改"})
+    assert response.status_code == 200
+    saved_by_first = response.json()
+    assert saved_by_first["version"] != first_view["version"]
+
+    response = second_client.put(url, json={**second_view, "count": 6})
+    assert response.status_code == 409
+    assert "刷新页面" in response.json()["detail"]
+    latest = second_client.get(url).json()
+    assert latest == saved_by_first
+
+    response = second_client.put(url, json={**latest, "count": 6})
+    assert response.status_code == 200
+    assert response.json()["count"] == 6
+    assert response.json()["notes"] == "A 的修改"
+
+
+def test_existing_database_gets_stable_observation_versions(client, engine, tmp_path, observation_data):
+    created = client.post("/api/observations", json=observation_data).json()
+    url = f"/api/observations/{created['id']}"
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE observations DROP COLUMN version"))
+    app = create_app(engine, tmp_path, tmp_path / "uploads")
+    with TestClient(app) as restarted:
+        migrated = restarted.get(url).json()
+        assert migrated["version"]
+        assert migrated == {**created, "version": migrated["version"]}
+    with TestClient(app) as restarted:
+        assert restarted.get(url).json() == migrated
+        assert restarted.put(url, json={**migrated, "count": 7}).status_code == 200
 
 
 def test_observation_filter_and_pagination(client, observation_data):
@@ -273,9 +314,11 @@ def test_trip_checklist_and_observation_unlink(client, observation_data):
     earlier_url = f"{url}/{earlier['id']}"
     assert later["trip_id"] == trip_id
     assert earlier["trip_id"] is None
-    assert client.put(earlier_url, json={**earlier, "trip_id": trip_id}).json()["trip_id"] == trip_id
-    assert client.put(earlier_url, json={**earlier, "trip_id": None}).json()["trip_id"] is None
-    assert client.put(earlier_url, json={**earlier, "trip_id": trip_id}).status_code == 200
+    for new_trip_id in (trip_id, None, trip_id):
+        response = client.put(earlier_url, json={**earlier, "trip_id": new_trip_id})
+        assert response.status_code == 200
+        earlier = response.json()
+        assert earlier["trip_id"] == new_trip_id
     unrelated = client.post(url, json=observation_data).json()
 
     checklist = client.get(trip_url).json()["observations"]
@@ -283,8 +326,10 @@ def test_trip_checklist_and_observation_unlink(client, observation_data):
     assert checklist == [{key: observation[key] for key in keys} for observation in (earlier, later)]
     assert client.get("/api/trips").json()["items"][0]["observation_count"] == 2
     assert client.delete(trip_url).status_code == 204
-    assert client.get(f"{url}/{later['id']}").json() == {**later, "trip_id": None}
-    assert client.get(earlier_url).json() == earlier
+    for previous in (earlier, later):
+        current = client.get(f"{url}/{previous['id']}").json()
+        assert current["version"] != previous["version"]
+        assert current == {**previous, "trip_id": None, "version": current["version"]}
     assert client.get(f"{url}/{unrelated['id']}").json() == unrelated
 
 
@@ -920,6 +965,56 @@ def rewrite_photo_zip(content, backup, *, omit=(), renamed=None):
             if name != "backup.json" and name not in omit:
                 archive.writestr(renamed.get(name, name), source.read(name))
     return output.getvalue()
+
+
+@pytest.mark.parametrize("different_notes", [True, False], ids=["different-notes", "exact-duplicates"])
+def test_zip_restore_only_deduplicates_identical_observations(
+    backup_with_observation, restore_target, different_notes,
+):
+    target, _ = restore_target
+    original, = backup_with_observation["observations"]
+    second = {**original, "id": original["id"] + 1}
+    if different_notes:
+        second["notes"] = "另一条备注"
+    backup_with_observation["observations"].append(second)
+    payload = BytesIO()
+    with ZipFile(payload, "w") as archive:
+        archive.writestr("backup.json", json.dumps(backup_with_observation))
+
+    expected_notes = [original["notes"], second["notes"]] if different_notes else [original["notes"]]
+    response = import_backup(target, payload.getvalue(), "zip")
+    assert response.status_code == 200, response.text
+    assert response.json()["observations"] == {
+        "restored": len(expected_notes), "duplicates": 2 - len(expected_notes),
+    }
+    observations = target.get("/api/export/backup.json").json()["observations"]
+    assert [item["notes"] for item in observations] == expected_notes
+
+
+def test_zip_restore_preserves_observations_that_only_differ_in_photos(
+    client, observation_data, photo_backup_zip, restore_target,
+):
+    target, _ = restore_target
+    second = client.post("/api/observations", json=observation_data).json()
+    response = client.post(
+        f"/api/observations/{second['id']}/photos",
+        files={"files": ("other.png", image_bytes(size=(300, 300)), "image/png")},
+    )
+    assert response.status_code == 201
+    payload = client.get("/api/export/backup.zip").content
+
+    response = import_backup(target, payload, "zip")
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["observations"] == report["photos"] == {"restored": 2, "duplicates": 0}
+    restored = target.get("/api/export/backup.json").json()
+    assert Counter(photo["observation_id"] for photo in restored["photos"]) == {
+        item["id"]: 1 for item in restored["observations"]
+    }
+    response = import_backup(target, payload, "zip")
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["observations"] == report["photos"] == {"restored": 0, "duplicates": 2}
 
 
 def test_backup_rejects_invalid_json(client):

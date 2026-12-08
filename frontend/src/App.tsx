@@ -254,7 +254,7 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
   const { data: trips, error: tripError, retry: retryTrips } = useRequest(api.allTrips)
   const [selected, setSelected] = useState<SpeciesSummary | undefined>(observation?.species)
   const [failure, setFailure] = useState('')
-  const [savedId, setSavedId] = useState(observation?.id.toString())
+  const [savedRecord, setSavedRecord] = useState(observation)
   const [files, setFiles] = useState<File[]>([])
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -270,7 +270,7 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
       observed_at: tokyoCalendarDay.format(timestamp) + 'T00:00:00+09:00',
       location_name: location,
     })
-    if (savedId) params.set('observation_id', savedId)
+    if (savedRecord) params.set('observation_id', String(savedRecord.id))
     duplicateQuery = params.toString()
   }
   const { matches, checkNow } = useDuplicateCheck(duplicateQuery)
@@ -294,9 +294,9 @@ function ObservationForm({ observation, initialTripId = '' }: { observation?: Ob
         count: Number(fields.get('count')),
         notes: String(fields.get('notes')).trim() || null,
         trip_id: tripId ? Number(tripId) : null,
-      }, savedId)
+      }, savedRecord)
       const id = String(saved.id)
-      setSavedId(id)
+      setSavedRecord(saved)
       if (files.length) {
         setUploading(true)
         try {
