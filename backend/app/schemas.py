@@ -38,10 +38,15 @@ class ObservationFields(BaseModel):
         return value.replace(tzinfo=value.tzinfo or UTC).astimezone(UTC)
 
 
+class ObservationUpdate(ObservationFields):
+    version: str = Field(min_length=1)
+
+
 class ObservationRead(ObservationFields):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    version: str
     species: SpeciesSummary
 
 

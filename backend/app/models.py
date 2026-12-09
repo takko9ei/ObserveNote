@@ -1,4 +1,5 @@
 from datetime import date as Date, datetime
+from uuid import uuid4
 
 from sqlalchemy import ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -42,6 +43,7 @@ class Observation(Base):
     count: Mapped[int] = mapped_column(default=1)
     notes: Mapped[str | None]
     trip_id: Mapped[int | None] = mapped_column(ForeignKey("trips.id"), index=True)
+    version: Mapped[str] = mapped_column(default=lambda: uuid4().hex)
     species: Mapped[Species] = relationship(lazy="joined")
 
 

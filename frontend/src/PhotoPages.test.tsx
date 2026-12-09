@@ -5,6 +5,7 @@ import App from './App'
 import { type Observation, type Photo } from './api'
 
 const observation: Observation = {
+  version: 'initial-version',
   id: 4, species_id: 1, observed_at: '2026-12-03T00:00:00Z', location_name: '上野公园',
   species: { id: 1, name_zh: '麻雀', name_en: 'Eurasian Tree Sparrow', scientific_name: 'Passer montanus', group: 'bird' },
   count: 1, notes: null, latitude: null, longitude: null, trip_id: null,
@@ -65,6 +66,9 @@ test.each(['new', '4/edit'])('uploads multiple files from %s and can retry witho
       if (++uploads === 1) return { ok: false, json: async () => ({ detail: '测试上传失败' }) }
       return json([photo, { ...photo, id: 9 }])
     }
+    if (init?.method === 'POST' || init?.method === 'PUT') {
+      return json({ ...observation, version: 'saved-version' })
+    }
     return json(observation)
   })
   vi.stubGlobal('fetch', fetch)
@@ -85,8 +89,9 @@ test.each(['new', '4/edit'])('uploads multiple files from %s and can retry witho
   await screen.findByText('已上传 2 张照片。')
   expect(fetch.mock.calls.filter(([url, init]) => url === '/api/observations' && init?.method === 'POST'))
     .toHaveLength(route === 'new' ? 1 : 0)
-  expect(fetch.mock.calls.filter(([url, init]) => url === '/api/observations/4' && init?.method === 'PUT'))
-    .toHaveLength(route === 'new' ? 1 : 2)
+  const updates = fetch.mock.calls.filter(([url, init]) => url === '/api/observations/4' && init?.method === 'PUT')
+  expect(updates.map(([, init]) => JSON.parse(init?.body as string).version))
+    .toEqual(route === 'new' ? ['saved-version'] : ['initial-version', 'saved-version'])
   const uploadsSent = fetch.mock.calls.filter(([url, init]) => url.endsWith('/photos') && init?.method === 'POST')
   expect(uploadsSent).toHaveLength(2)
   for (const [, init] of uploadsSent) expect((init?.body as FormData).getAll('files')).toEqual(files)

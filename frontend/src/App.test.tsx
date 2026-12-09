@@ -275,7 +275,7 @@ function mockDuplicateCheck(
   matches: typeof duplicate[],
   locations = (_keyword: string) => json([]),
 ) {
-  const observation = { ...duplicate, species: sparrow, species_id: sparrow.id }
+  const observation = { ...duplicate, species: sparrow, species_id: sparrow.id, version: 'initial-version' }
   const lookup = vi.fn((_params: URLSearchParams) => json(matches))
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/locations?')) return locations(new URLSearchParams(url.split('?')[1]).get('q') ?? '')
@@ -397,6 +397,31 @@ test('searches for a location in the edit form and saves the selection', async (
   await screen.findByRole('heading', { name: '观察详情' })
   const saved = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(saved?.[1]?.body as string)).toMatchObject({ location_name: '代代木公园' })
+})
+
+test('shows a stale edit conflict and keeps the unsaved form open', async () => {
+  const { fetch } = mockDuplicateCheck([])
+  const handleFetch = fetch.getMockImplementation()!
+  const detail = '这条观察已被其他编辑修改。请先复制未保存的内容，再刷新页面查看最新版本。'
+  fetch.mockImplementation(async (url, init) => {
+    if (url === '/api/observations/4' && init?.method === 'PUT') {
+      return { ok: false, status: 409, json: async () => ({ detail }) }
+    }
+    return handleFetch(url, init)
+  })
+  renderPage('/observations/4/edit')
+
+  const notes = await screen.findByLabelText<HTMLTextAreaElement>('备注')
+  fireEvent.change(notes, { target: { value: '尚未保存的备注' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存观察' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe(detail)
+  expect(notes.value).toBe('尚未保存的备注')
+  expect(screen.getByRole('heading', { name: '编辑观察' })).toBeTruthy()
+  const saved = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+  expect(JSON.parse(saved?.[1]?.body as string)).toMatchObject({
+    notes: '尚未保存的备注', version: 'initial-version',
+  })
 })
 
 test('saves a new location even when the library returns no candidates', async () => {
