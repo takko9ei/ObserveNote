@@ -151,7 +151,9 @@ function listTrips(page: number, pageSize = 20) {
 export const api = {
   exportData: async (filename: 'observations.csv' | 'backup.zip') =>
     (await requestResponse('/export/' + filename)).blob(),
-  importCsv: (file: File) => importFile<CsvImportReport>('/import/observations.csv', file),
+  importCsv: (file: File, skipDuplicates = false) =>
+    importFile<CsvImportReport>('/import/observations.csv', file,
+      skipDuplicates ? { skip_duplicates: 'true' } : {}),
   restoreBackup: (file: File) => importFile<BackupRestoreReport>('/import/backup.zip', file),
   observationPhotos: (id: string) => request<Photo[]>(`/observations/${id}/photos`),
   photoWall: (page: number) => request<Page<PhotoWallItem>>(`/photos?page=${page}`),
@@ -231,6 +233,7 @@ export const api = {
 
 export interface CsvImportReport {
   imported: number
+  skipped_duplicates: number
   failures: { row: number; reason: string }[]
   created_species: number
   default_species_group: string
@@ -250,8 +253,9 @@ interface RestoreCount {
   duplicates: number
 }
 
-function importFile<T>(path: string, file: File) {
+function importFile<T>(path: string, file: File, fields: Record<string, string> = {}) {
   const body = new FormData()
   body.append('file', file)
+  for (const [name, value] of Object.entries(fields)) body.append(name, value)
   return request<T>(path, { method: 'POST', body })
 }

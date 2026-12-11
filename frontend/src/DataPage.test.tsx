@@ -54,14 +54,18 @@ test.each([
   await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:export'))
 })
 
-test('displays the CSV import report', async () => {
-  const fetch = vi.fn(async () => json({
-    imported: 2, failures: [{ row: 4, reason: 'count 必须是正整数' }],
+test.each([false, true])('displays the CSV import report with skip duplicates set to %s', async (skipDuplicates) => {
+  const skipped = skipDuplicates ? 3 : 0
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => json({
+    imported: 2, skipped_duplicates: skipped, failures: [{ row: 4, reason: 'count 必须是正整数' }],
     created_species: 1, default_species_group: 'bird', created_trips: 1,
   }))
   vi.stubGlobal('fetch', fetch)
   open()
   expect(screen.getByRole('link', { name: '数据' }).getAttribute('href')).toBe('/data')
+  const dedupe = screen.getByRole<HTMLInputElement>('checkbox', { name: '跳过重复观察' })
+  expect(dedupe.checked).toBe(false)
+  if (skipDuplicates) fireEvent.click(dedupe)
   fireEvent.change(screen.getByLabelText('CSV 导入文件'), {
     target: { files: [new File(['csv'], 'observations.csv')] },
   })
@@ -69,7 +73,7 @@ test('displays the CSV import report', async () => {
   expect(submit.disabled).toBe(false)
   fireEvent.submit(submit.form!)
   await waitFor(() => {
-    expect(screen.getByText('成功导入 2 行，失败 1 行。')).toBeTruthy()
+    expect(screen.getByText(`成功导入 2 行，跳过重复 ${skipped} 行，失败 1 行。`)).toBeTruthy()
     expect(screen.getByText('第 4 行：count 必须是正整数')).toBeTruthy()
     expect(screen.getByText('新建自定义物种 1 种，默认类群为鸟类（bird）。')).toBeTruthy()
     expect(screen.getByText('新建出行 1 次。')).toBeTruthy()
@@ -77,6 +81,8 @@ test('displays the CSV import report', async () => {
   expect(fetch).toHaveBeenCalledWith('/api/import/observations.csv', {
     method: 'POST', body: expect.any(FormData),
   })
+  const body = fetch.mock.calls[0][1].body as FormData
+  expect(body.get('skip_duplicates')).toBe(skipDuplicates ? 'true' : null)
 })
 
 test('requires confirmation before restoring and displays duplicate and missing photo reports', async () => {

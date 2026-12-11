@@ -9,7 +9,7 @@ from tempfile import TemporaryFile
 from zipfile import BadZipFile, ZipFile, is_zipfile
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select, text
@@ -56,6 +56,7 @@ class CsvFailure(BaseModel):
 
 class CsvReport(BaseModel):
     imported: int = 0
+    skipped_duplicates: int = 0
     failures: list[CsvFailure] = Field(default_factory=list)
     created_species: int = 0
     default_species_group: str = "bird"
@@ -173,7 +174,10 @@ def csv_observation(row: dict[str, str]) -> ObservationFields:
 
 
 @router.post("/import/observations.csv")
-def import_csv(file: Annotated[UploadFile, File()], db: Database) -> CsvReport:
+def import_csv(
+    file: Annotated[UploadFile, File()], db: Database,
+    skip_duplicates: Annotated[bool, Form()] = False,
+) -> CsvReport:
     try:
         content = file.file.read().decode("utf-8-sig")
     except UnicodeDecodeError as error:
@@ -196,6 +200,14 @@ def import_csv(file: Annotated[UploadFile, File()], db: Database) -> CsvReport:
         scientific_names.setdefault(item.scientific_name, item.id)
     for trip in db.scalars(select(Trip).order_by(Trip.id)):
         trips.setdefault(trip.title, trip.id)
+
+    existing_keys = set()
+    if skip_duplicates:
+        stored_photos = photo_keys(db.scalars(select(Photo)))
+        existing_keys = {
+            observation_key(item, stored_photos.get(item.id, frozenset()))
+            for item in db.scalars(select(Observation))
+        }
 
     report = CsvReport()
     while True:
@@ -249,13 +261,19 @@ def import_csv(file: Annotated[UploadFile, File()], db: Database) -> CsvReport:
             report.created_trips += 1
         observation.species_id = species_id
         observation.trip_id = trips.get(title)
+        if skip_duplicates:
+            key = observation_key(observation, frozenset())
+            if key in existing_keys:
+                report.skipped_duplicates += 1
+                continue
+            existing_keys.add(key)
         db.add(Observation(**observation.model_dump()))
         report.imported += 1
     db.commit()
     return report
 
 
-def observation_key(item: Observation | BackupObservation, photos):
+def observation_key(item: Observation | ObservationFields, photos):
     observed_at = ObservationFields.normalize_timestamp(item.observed_at)
     return (
         item.species_id, observed_at, item.location_name, item.count, item.notes,

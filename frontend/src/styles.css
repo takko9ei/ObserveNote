@@ -82,6 +82,8 @@ input, select, textarea {
   border: 1px solid var(--input-line);
   border-radius: .35rem;
 }
+.checkbox-label { display: flex; align-items: center; }
+.checkbox-label input { width: auto; min-height: 0; }
 .search { max-width: 26rem; }
 .records { list-style: none; padding: 0; display: grid; gap: .6rem; }
 .records li { min-width: 0; }

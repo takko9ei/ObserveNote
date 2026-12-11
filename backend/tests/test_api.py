@@ -589,7 +589,7 @@ def test_csv_import_creates_unknown_species_once(client):
     response = client.post("/api/import/observations.csv", files=csv_upload(row, row))
     assert response.json() == {
         "imported": 2, "failures": [], "created_species": 1, "created_trips": 0,
-        "default_species_group": "bird",
+        "default_species_group": "bird", "skipped_duplicates": 0,
     }
     species = client.get("/api/species", params={"q": "Avis nova"}).json()[0]
     assert (species["name_zh"], species["name_en"], species["group"], species["is_custom"]) == (
@@ -1174,6 +1174,69 @@ def test_zip_backup_skips_photo_with_identical_original_and_thumbnail_paths(
 @pytest.fixture
 def valid_csv_row():
     return ["麻雀", "", "Passer montanus", "2026-12-03T03:00:00Z", "公园", "", "", "1", "", "", ""]
+
+
+@pytest.mark.parametrize(("form", "imported", "skipped"), [
+    ({}, 2, 0),
+    ({"skip_duplicates": "false"}, 2, 0),
+    ({"skip_duplicates": "true"}, 0, 2),
+])
+def test_csv_reimport_dedupe_is_optional(client, valid_csv_row, form, imported, skipped):
+    other_row = valid_csv_row.copy()
+    other_row[CSV_HEADER.index("trip_title")] = "晨间巡访"
+    invalid_row = valid_csv_row.copy()
+    invalid_row[CSV_HEADER.index("count")] = "0"
+    upload = csv_upload(valid_csv_row, other_row, invalid_row)
+    url = "/api/import/observations.csv"
+
+    first = client.post(url, files=upload)
+    assert first.status_code == 200, first.text
+    assert first.json()["imported"] == 2
+    response = client.post(url, files=upload, data=form)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert (report["imported"], report["skipped_duplicates"]) == (imported, skipped)
+    assert [failure["row"] for failure in report["failures"]] == [4]
+    assert len(client.get("/api/observations").json()["items"]) == 2 + imported
+
+
+def test_csv_dedupe_keeps_different_notes_and_counts(client, valid_csv_row):
+    equivalent = valid_csv_row.copy()
+    equivalent[CSV_HEADER.index("observed_at")] = "2026-12-03T12:00:00+09:00"
+    different_notes = valid_csv_row.copy()
+    different_notes[CSV_HEADER.index("notes")] = "池边"
+    different_count = valid_csv_row.copy()
+    different_count[CSV_HEADER.index("count")] = "2"
+
+    response = client.post(
+        "/api/import/observations.csv", data={"skip_duplicates": "true"},
+        files=csv_upload(valid_csv_row, equivalent, different_notes, different_count),
+    )
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert (report["imported"], report["skipped_duplicates"], report["failures"]) == (3, 1, [])
+    items = client.get("/api/observations").json()["items"]
+    assert {(item["count"], item["notes"]) for item in items} == {(1, None), (1, "池边"), (2, None)}
+
+
+def test_csv_dedupe_distinguishes_observations_with_photos(client, valid_csv_row):
+    url = "/api/import/observations.csv"
+    upload = csv_upload(valid_csv_row)
+    first = client.post(url, files=upload)
+    assert first.status_code == 200, first.text
+    observation, = client.get("/api/observations").json()["items"]
+    photo = client.post(f"/api/observations/{observation['id']}/photos", files={
+        "files": ("bird.png", image_bytes(), "image/png"),
+    })
+    assert photo.status_code == 201, photo.text
+
+    valid_csv_row[CSV_HEADER.index("photo_count")] = "1"
+    upload = csv_upload(valid_csv_row)
+    for imported, skipped in [(1, 0), (0, 1)]:
+        response = client.post(url, files=upload, data={"skip_duplicates": "true"})
+        assert response.status_code == 200, response.text
+        report = response.json()
+        assert (report["imported"], report["skipped_duplicates"]) == (imported, skipped)
 
 
 def test_csv_import_rejects_non_utf8(client):
