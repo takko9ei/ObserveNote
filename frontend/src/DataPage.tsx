@@ -3,7 +3,7 @@ import { api, type BackupRestoreReport, type CsvImportReport } from './api'
 
 function CsvReport({ report }: { report: CsvImportReport }) {
   return <>
-    <p>成功导入 {report.imported} 行，失败 {report.failures.length} 行。</p>
+    <p>成功导入 {report.imported} 行，跳过重复 {report.skipped_duplicates} 行，失败 {report.failures.length} 行。</p>
     {report.created_species > 0 &&
       <p>新建自定义物种 {report.created_species} 种，默认类群为鸟类（{report.default_species_group}）。</p>}
     {report.created_trips > 0 && <p>新建出行 {report.created_trips} 次。</p>}
@@ -61,8 +61,8 @@ function ImportForm<T>({ title, accept, action, submitFile, confirmation, render
 
   return <section>
     <h2>{title}</h2>
-    {children}
     <form onSubmit={submit}>
+      {children}
       <label>{title}文件<input type="file" accept={accept} required disabled={busy}
         onChange={(event) => setFile(event.target.files?.[0])} /></label>
       <div className="actions"><button disabled={busy || !file}>{action}</button></div>
@@ -75,6 +75,7 @@ function ImportForm<T>({ title, accept, action, submitFile, confirmation, render
 }
 
 export default function DataPage() {
+  const [skipDuplicates, setSkipDuplicates] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
 
@@ -109,8 +110,12 @@ export default function DataPage() {
       </div>
       {exportError && <p role="alert">{exportError}</p>}
     </section>
-    <ImportForm title="CSV 导入" accept=".csv,text/csv" action="导入 CSV" submitFile={api.importCsv}
-      renderReport={(report) => <CsvReport report={report} />} />
+    <ImportForm title="CSV 导入" accept=".csv,text/csv" action="导入 CSV"
+      submitFile={(file) => api.importCsv(file, skipDuplicates)}
+      renderReport={(report) => <CsvReport report={report} />}>
+      <label className="checkbox-label"><input type="checkbox" checked={skipDuplicates}
+        onChange={(event) => setSkipDuplicates(event.target.checked)} />跳过重复观察</label>
+    </ImportForm>
     <ImportForm title="备份恢复" accept=".zip,.json,application/zip,application/json" action="恢复备份" submitFile={api.restoreBackup}
       confirmation="将此备份合并到现有数据并跳过重复记录。确认恢复？"
       renderReport={(report) => <BackupReport report={report} />}>
