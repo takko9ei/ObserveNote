@@ -20,6 +20,7 @@ from ..models import Observation, Photo, Species, Trip
 from ..schemas import ObservationFields, SpeciesRead, TripRead
 
 router = APIRouter(tags=["data"])
+MAX_CSV_BYTES = 10 * 1024 * 1024
 CSV_COLUMNS = (
     "name_zh", "name_en", "scientific_name", "observed_at", "location_name",
     "latitude", "longitude", "count", "notes", "trip_title", "photo_count",
@@ -178,8 +179,11 @@ def import_csv(
     file: Annotated[UploadFile, File()], db: Database,
     skip_duplicates: Annotated[bool, Form()] = False,
 ) -> CsvReport:
+    raw = file.file.read(MAX_CSV_BYTES + 1)
+    if len(raw) > MAX_CSV_BYTES:
+        raise HTTPException(413, "CSV 文件不能超过 10 MB")
     try:
-        content = file.file.read().decode("utf-8-sig")
+        content = raw.decode("utf-8-sig")
     except UnicodeDecodeError as error:
         raise HTTPException(400, "CSV 文件必须使用 UTF-8 编码") from error
 
