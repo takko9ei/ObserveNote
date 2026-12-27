@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.db import make_engine
 from app.main import DIST_DIR, create_app
 from app.models import Observation, Photo, Species
+from app.routers import data_transfer
 from app.routers.stats import tokyo_now
 from app.seed import import_species
 
@@ -582,6 +583,15 @@ def test_csv_import_reports_row_failures_and_creates_trip(client):
         "晨游", "2026-12-03", "公园", 2,
     )
     assert client.get("/api/photos").json()["total"] == 0
+
+
+def test_csv_import_rejects_oversized_file(client, monkeypatch):
+    monkeypatch.setattr(data_transfer, "MAX_CSV_BYTES", 64)
+    row = ["新鸟", "New bird", "Avis nova", "2026-12-03", "公园", "", "", "1", "", "", ""]
+    response = client.post("/api/import/observations.csv", files=csv_upload(row))
+    assert response.status_code == 413
+    assert "10 MB" in response.json()["detail"]
+    assert client.get("/api/observations").json()["items"] == []
 
 
 def test_csv_import_creates_unknown_species_once(client):
