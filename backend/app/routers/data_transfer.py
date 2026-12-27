@@ -21,6 +21,9 @@ from ..schemas import ObservationFields, SpeciesRead, TripRead
 
 router = APIRouter(tags=["data"])
 MAX_CSV_BYTES = 10 * 1024 * 1024
+MAX_BACKUP_JSON_BYTES = 50 * 1024 * 1024
+# Aligns with the per-photo upload cap in photo_storage.MAX_PHOTO_BYTES.
+MAX_BACKUP_PHOTO_BYTES = 10 * 1024 * 1024
 CSV_COLUMNS = (
     "name_zh", "name_en", "scientific_name", "observed_at", "location_name",
     "latitude", "longitude", "count", "notes", "trip_title", "photo_count",
@@ -357,6 +360,20 @@ def available_photo_path(root: Path, value: str) -> bool:
     return safe_photo_path(root, value) and (root / value).is_file()
 
 
+class BackupTooLarge(ValueError):
+    pass
+
+
+def read_capped(stream, limit: int) -> bytes:
+    chunks, total = [], 0
+    while chunk := stream.read(min(1024 * 1024, limit + 1 - total)):
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > limit:
+            raise BackupTooLarge
+    return b"".join(chunks)
+
+
 def restore_photo_files(archive: ZipFile, root: Path, paths: tuple[str, str]) -> list[Path]:
     if not all(safe_photo_path(root, path) for path in paths):
         raise ValueError("照片路径无效")
@@ -369,17 +386,26 @@ def restore_photo_files(archive: ZipFile, root: Path, paths: tuple[str, str]) ->
             destination = root / path
             with archive.open(f"uploads/{path}") as source:
                 if destination.is_file():
+                    total = 0
                     with destination.open("rb") as current:
                         for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                            total += len(chunk)
+                            if total > MAX_BACKUP_PHOTO_BYTES:
+                                raise ValueError("照片文件超过 10 MB 上限")
                             if current.read(len(chunk)) != chunk:
                                 raise ValueError("照片文件与现有文件冲突")
                         if current.read(1):
                             raise ValueError("照片文件与现有文件冲突")
                 else:
                     destination.parent.mkdir(parents=True, exist_ok=True)
+                    total = 0
                     with destination.open("xb") as output:
                         created.append(destination)
-                        copyfileobj(source, output)
+                        while chunk := source.read(1024 * 1024):
+                            total += len(chunk)
+                            if total > MAX_BACKUP_PHOTO_BYTES:
+                                raise ValueError("照片文件超过 10 MB 上限")
+                            output.write(chunk)
     except Exception:
         for path in created:
             path.unlink(missing_ok=True)
@@ -395,10 +421,16 @@ def import_backup(file: Annotated[UploadFile, File()], request: Request, db: Dat
         package = ZipFile(file.file) if is_zipfile(file.file) else nullcontext()
         file.file.seek(0)
         with package as archive:
-            content = archive.read("backup.json") if archive is not None else file.file.read()
+            if archive is not None:
+                with archive.open("backup.json") as source:
+                    content = read_capped(source, MAX_BACKUP_JSON_BYTES)
+            else:
+                content = read_capped(file.file, MAX_BACKUP_JSON_BYTES)
             data = Backup.model_validate_json(content)
             validate_backup(data)
             return restore_backup(db, data, request.app.state.upload_dir.resolve(), archive, created_files)
+    except BackupTooLarge as error:
+        raise HTTPException(413, "备份文件超过 50 MB 上限") from error
     except ValidationError as error:
         field = ".".join(map(str, error.errors()[0]["loc"])) or "JSON"
         raise HTTPException(400, f"备份格式无效：{field}") from error

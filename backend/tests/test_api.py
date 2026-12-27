@@ -1559,3 +1559,32 @@ def test_tokyo_now_returns_aware_datetime():
     assert isinstance(now, datetime)
     assert now.utcoffset() is not None
     assert now.tzinfo.key == "Asia/Tokyo"
+
+
+def test_backup_import_rejects_oversized_json(client, monkeypatch):
+    monkeypatch.setattr(data_transfer, "MAX_BACKUP_JSON_BYTES", 64)
+    response = import_backup(client, b"{" + b" " * 100 + b"}")
+    assert response.status_code == 413
+    assert "50 MB" in response.json()["detail"]
+
+
+def test_backup_import_rejects_oversized_zip_json(client, monkeypatch):
+    monkeypatch.setattr(data_transfer, "MAX_BACKUP_JSON_BYTES", 64)
+    payload = BytesIO()
+    with ZipFile(payload, "w") as archive:
+        archive.writestr("backup.json", b"{" + b" " * 100 + b"}")
+    response = import_backup(client, payload.getvalue(), "zip")
+    assert response.status_code == 413
+    assert "50 MB" in response.json()["detail"]
+
+
+def test_backup_import_skips_oversized_photo(photo_backup_zip, restore_target, monkeypatch):
+    monkeypatch.setattr(data_transfer, "MAX_BACKUP_PHOTO_BYTES", 64)
+    target, upload_dir = restore_target
+    response = import_backup(target, photo_backup_zip, "zip")
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["photos"] == {"restored": 0, "duplicates": 0}
+    assert len(report["skipped_photos"]) == 1
+    assert "10 MB" in report["skipped_photos"][0]["reason"]
+    assert not list(upload_dir.rglob("*.png"))
